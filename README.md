@@ -1,4 +1,4 @@
-# Astra Client
+# Solace Client
 
 Astra is a custom Minecraft launcher and client that I built from scratch. 
 
