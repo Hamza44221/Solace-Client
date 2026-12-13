@@ -9,7 +9,6 @@ It's currently in **Beta**, so expect a few bugs here and there. It supports mod
 - Multi-instance manager (separate mods and worlds for each profile).
 - Built-in Modrinth browser (download mods, shaders, and resource packs directly).
 - Custom in-game HUD (FPS and WASD keystrokes).
-- Auto-updater and Discord Rich Presence.
 
 ### How to install
 1. Go to the [Releases](https://github.com/Hamza44221/Astra-Client/releases/latest) page.
