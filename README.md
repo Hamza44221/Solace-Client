@@ -2,7 +2,7 @@
 
 Astra is a custom Minecraft launcher and client that I built from scratch. 
 
-It's currently in **Beta**, so expect a few bugs here and there. It supports modern Minecraft versions (Fabric and NeoForge) and includes a custom in-game HUD.
+It's currently in **Beta**, so expect a few bugs here and there. It supports modern Minecraft versions (Fabric and NeoForge).
 
 ### Features
 - Real Microsoft account login.
