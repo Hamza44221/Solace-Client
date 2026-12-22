@@ -3,6 +3,7 @@
 Custom Minecraft launcher and client I built from scratch using Tauri, React, Rust, and Fabric.
 
 Download / website: https://solacelauncher.xyz
+
 Releases: https://github.com/Hamza44221/Solace-Client/releases/latest
 
 Current version: **2.6**
