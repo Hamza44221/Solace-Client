@@ -46,6 +46,10 @@ Current version: **3.0**
 
 Older releases: https://github.com/Hamza44221/Solace-Client/releases
 
+### License
+
+MIT — see [LICENSE](LICENSE).
+
 ---
 
 *Unofficial third-party client. Not affiliated with Mojang or Microsoft. You need a real Minecraft account to use it.*
