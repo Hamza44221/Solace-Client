@@ -1,18 +1,19 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { readStoredValue } from '../data/storage';
 
 type Theme = {
   mode: 'dark' | 'light';
   toggleTheme: () => void;
 };
 
-const storageKey = 'astra.theme';
+const storageKey = 'solace.theme';
 const ThemeContext = createContext<Theme | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<Theme['mode']>(() => {
     try {
-      return localStorage.getItem(storageKey) === 'light' ? 'light' : 'dark';
+      return readStoredValue(storageKey) === 'light' ? 'light' : 'dark';
     } catch {
       return 'dark';
     }

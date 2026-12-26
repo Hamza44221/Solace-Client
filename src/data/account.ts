@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
+import { readStoredValue, removeStoredValue, type SolaceStorageKey } from './storage';
 
-const legacySessionKey = 'astra.accountSession';
-const accountsKey = 'astra.accounts';
-const activeKey = 'astra.activeAccount';
-const sessionsKey = 'astra.accountSessions';
+const legacySessionKey = 'solace.accountSession';
+const accountsKey = 'solace.accounts';
+const activeKey = 'solace.activeAccount';
+const sessionsKey = 'solace.accountSessions';
 
 export type UploadedSkinPreview = {
   image: string;
@@ -28,9 +29,9 @@ export function accountId(uuid: string) {
   return uuid.replaceAll('-', '').toLowerCase();
 }
 
-function readStorage(key: string): unknown {
+function readStorage(key: SolaceStorageKey): unknown {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null');
+    return JSON.parse(readStoredValue(key) ?? 'null');
   } catch {
     return null;
   }
@@ -136,12 +137,12 @@ export function saveAccount(account: AccountSession, touch = false) {
   writeList(sessionsKey, [...readSessions().filter(({ uuid }) => accountId(uuid) !== id), session]);
   writeList(accountsKey, accounts);
   localStorage.setItem(activeKey, JSON.stringify(profile));
-  localStorage.removeItem(legacySessionKey);
+  removeStoredValue(legacySessionKey);
 }
 
 export function deactivateAccount() {
-  localStorage.removeItem(legacySessionKey);
-  localStorage.removeItem(activeKey);
+  removeStoredValue(legacySessionKey);
+  removeStoredValue(activeKey);
 }
 
 export function clearAccount(uuid: string) {
@@ -157,8 +158,8 @@ export function clearSavedSession(uuid: string) {
 
 export function clearAllAccounts() {
   deactivateAccount();
-  localStorage.removeItem(accountsKey);
-  localStorage.removeItem(sessionsKey);
+  removeStoredValue(accountsKey);
+  removeStoredValue(sessionsKey);
 }
 
 type SessionRestore = { status: 'ready'; session: AccountSession } | { status: 'needsSignIn' } | { status: 'rejected' };

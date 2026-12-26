@@ -5,12 +5,16 @@ import JavaScriptObfuscator from 'javascript-obfuscator';
 import { defineConfig, loadEnv, normalizePath } from 'vite';
 import type { Plugin } from 'vite';
 
+const legacyLinkKeys = {
+  VITE_SOLACE_DISCORD_URL: 'VITE_ASTRA_DISCORD_URL',
+  VITE_SOLACE_GITHUB_URL: 'VITE_ASTRA_GITHUB_URL',
+  VITE_SOLACE_TERMS_URL: 'VITE_ASTRA_TERMS_URL',
+};
+
 const publicEnvKeys = [
   'VITE_SOLACE_DISCORD_CLIENT_ID',
   'VITE_SOLACE_COSMETICS_BETA',
-  'VITE_ASTRA_DISCORD_URL',
-  'VITE_ASTRA_GITHUB_URL',
-  'VITE_ASTRA_TERMS_URL',
+  ...Object.keys(legacyLinkKeys),
 ];
 
 function productionObfuscation(): Plugin {
@@ -67,7 +71,13 @@ export default defineConfig(({ mode }) => mode === 'website' ? {
     {
       name: 'solace:public-environment',
       config(config) {
-        const env = loadEnv(mode, config.envDir || config.root || '.', publicEnvKeys);
+        const env = loadEnv(mode, config.envDir || config.root || '.', [
+          ...publicEnvKeys,
+          ...Object.values(legacyLinkKeys),
+        ]);
+        for (const [key, legacyKey] of Object.entries(legacyLinkKeys)) {
+          if (!env[key]?.trim() && env[legacyKey]) env[key] = env[legacyKey];
+        }
         return {
           define: Object.fromEntries(publicEnvKeys.map((key) => [
             `import.meta.env.${key}`, JSON.stringify(env[key]) ?? 'undefined',

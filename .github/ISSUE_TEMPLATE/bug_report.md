@@ -8,7 +8,7 @@ assignees: ''
 ---
 
 **Solace version**
-(e.g. 2.6 Stable / 3.0 Beta)
+(e.g. 3.0)
 
 **Windows version**
 (e.g. Windows 11)

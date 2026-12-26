@@ -2,14 +2,14 @@ use std::{fs, io, path::Path};
 
 use tauri::{AppHandle, Manager};
 
-const ASTRA_DIRECTORY: &str = "Astra";
+const LEGACY_BRAND_DIRECTORY: &str = "Astra";
 const LEGACY_DIRECTORY: &str = "com.launcher.minecraftclient";
 
 pub fn prepare(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let paths = app.path();
     let root = paths.app_data_dir()?;
     let data = paths.data_dir()?;
-    copy_directory_if_missing(&data.join(ASTRA_DIRECTORY), &root).map_err(|error| {
+    copy_directory_if_missing(&data.join(LEGACY_BRAND_DIRECTORY), &root).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("Could not copy your legacy launcher data to Solace. Close the old launcher and try again. {error}"),
@@ -80,9 +80,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copies_instances_and_webview_storage_once_without_modifying_astra() {
+    fn copies_instances_and_webview_storage_once_without_modifying_the_legacy_directory() {
         let root = tempfile::tempdir().unwrap();
-        let astra = root.path().join(ASTRA_DIRECTORY);
+        let legacy = root.path().join(LEGACY_BRAND_DIRECTORY);
         let solace = root.path().join("Solace");
         let paths = [
             "instances.json",
@@ -90,25 +90,25 @@ mod tests {
             "EBWebView/Default/Local Storage/leveldb/000003.log",
         ];
         for path in paths {
-            let source = astra.join(path);
+            let source = legacy.join(path);
             fs::create_dir_all(source.parent().unwrap()).unwrap();
             fs::write(source, path).unwrap();
         }
 
-        copy_directory_if_missing(&astra, &solace).unwrap();
+        copy_directory_if_missing(&legacy, &solace).unwrap();
         for path in paths {
-            assert_eq!(fs::read_to_string(astra.join(path)).unwrap(), path);
+            assert_eq!(fs::read_to_string(legacy.join(path)).unwrap(), path);
             assert_eq!(fs::read_to_string(solace.join(path)).unwrap(), path);
         }
 
         fs::write(solace.join("instances.json"), "new Solace data").unwrap();
-        copy_directory_if_missing(&astra, &solace).unwrap();
+        copy_directory_if_missing(&legacy, &solace).unwrap();
         assert_eq!(
             fs::read_to_string(solace.join("instances.json")).unwrap(),
             "new Solace data"
         );
         assert_eq!(
-            fs::read_to_string(astra.join("instances.json")).unwrap(),
+            fs::read_to_string(legacy.join("instances.json")).unwrap(),
             "instances.json"
         );
     }
@@ -116,12 +116,12 @@ mod tests {
     #[test]
     fn a_failed_copy_does_not_leave_a_partial_solace_folder() {
         let root = tempfile::tempdir().unwrap();
-        let astra = root.path().join(ASTRA_DIRECTORY);
+        let legacy = root.path().join(LEGACY_BRAND_DIRECTORY);
         let solace = root.path().join("Solace");
-        fs::write(&astra, "not a directory").unwrap();
+        fs::write(&legacy, "not a directory").unwrap();
 
-        assert!(copy_directory_if_missing(&astra, &solace).is_err());
+        assert!(copy_directory_if_missing(&legacy, &solace).is_err());
         assert!(!solace.exists());
-        assert_eq!(fs::read_to_string(astra).unwrap(), "not a directory");
+        assert_eq!(fs::read_to_string(legacy).unwrap(), "not a directory");
     }
 }

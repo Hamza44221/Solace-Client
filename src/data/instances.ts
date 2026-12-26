@@ -1,3 +1,4 @@
+import { readStoredValue, removeStoredValue } from './storage';
 import type { Loader } from './versions';
 
 export const instanceIcons = ['default', 'grass', 'diamond', 'sword', 'creeper'] as const;
@@ -18,11 +19,11 @@ export function formatPlaytime(seconds = 0) {
   return `Played ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-const selectionKey = 'astra.selectedInstance';
+const selectionKey = 'solace.selectedInstance';
 
 export function readSelectedInstance() {
   try {
-    return window.localStorage.getItem(selectionKey);
+    return readStoredValue(selectionKey);
   } catch {
     return null;
   }
@@ -31,7 +32,7 @@ export function readSelectedInstance() {
 export function saveSelectedInstance(id: string) {
   try {
     if (id) window.localStorage.setItem(selectionKey, id);
-    else window.localStorage.removeItem(selectionKey);
+    else removeStoredValue(selectionKey);
   } catch {
     // The selected instance is still available in the current window.
   }

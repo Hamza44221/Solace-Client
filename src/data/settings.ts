@@ -1,8 +1,9 @@
 import type { JavaMode } from './java';
+import { readStoredValue } from './storage';
 
-const storageKey = 'astra.settings';
-const ramKey = 'astra.ram';
-const closeOnLaunchKey = 'astra.closeOnLaunch';
+const storageKey = 'solace.settings';
+const ramKey = 'solace.ram';
+const closeOnLaunchKey = 'solace.closeOnLaunch';
 
 export const minRam = 2;
 export const maxRam = 16;
@@ -92,11 +93,10 @@ export function loadSettings(): Preferences {
   let closeOnLaunch: string | null = null;
   let saved: Partial<Preferences> | null = null;
   try {
-    const storage = window.localStorage;
-    const rawRam = storage.getItem(ramKey);
+    const rawRam = readStoredValue(ramKey);
     ram = rawRam === null ? undefined : Number(rawRam);
-    closeOnLaunch = storage.getItem(closeOnLaunchKey);
-    saved = JSON.parse(storage.getItem(storageKey) ?? 'null');
+    closeOnLaunch = readStoredValue(closeOnLaunchKey);
+    saved = JSON.parse(readStoredValue(storageKey) ?? 'null');
   } catch {
     // The launch keys can still be used if the older settings record cannot be read.
   }
