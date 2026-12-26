@@ -1,0 +1,11 @@
+{
+  "build": {
+    "beforeDevCommand": "npm run dev -- --mode updater-demo"
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["http://127.0.0.1:5173/latest.json"],
+      "dangerousInsecureTransportProtocol": true
+    }
+  }
+}

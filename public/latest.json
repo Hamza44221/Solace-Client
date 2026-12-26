@@ -1,0 +1,11 @@
+{
+  "version": "2.6.0",
+  "notes": "v2.6 Update ->\n• Browse the launcher while signed out and sign in from profile when playing or creating an instance\n• Fixed saved-account click on the Sign-In screen\n• Fixed Classic vs Slim skin variant applying\n• Glassy background behind the FPS HUD\n• Fixed Keystrokes HUD layout (W centered above S, A S D bottom row)\n• Multi-version Fabric HUD support (1.20.4, 1.21.1, 1.21.11)\n• Duplicate Instance\n• Playtime Tracker\n• Toggleable Launch Game Logs popup\n• Crash Log button\n• Updated Discord Rich Presence (Solace Client)\n\nv2.5 Update ->\n• Live Server Pinger with Quick Join\n• Animated Keystrokes HUD\n• Custom Instance Icons",
+  "pub_date": "2026-12-16T05:12:33Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbWVnWGZPeW91Y2FoR2VNSnhQaUtMQzNySWZheDRTckUwY2QwalRzZjUrekh0ekRhc2RxUk5nK01nRWc5QlBMOUwwbWZNQjNyek0zT2tabVlLLzFQTlBwd1FtZjlWUndVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mzk3ODk3CWZpbGU6U29sYWNlIExhdW5jaGVyXzIuNi4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoyLjYuMAo3V1A5RDM0dGJHQjZPTnBGKzBKQjhGc3Z0emw2aDJsSDZaWDRBS0kzRFB2UmwxZXo0U1BTWGJHSWJ2RW9rQnlqb0Z2a2w5bnVCME50WnkxdlVqWS9CZz09Cg==",
+      "url": "https://github.com/Hamza44221/Solace-Client/releases/download/v2.6/Solace_2.6_x64-setup.exe"
+    }
+  }
+}

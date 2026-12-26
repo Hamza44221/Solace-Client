@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Solace is a free Minecraft Java Edition launcher for Windows, built to keep your worlds and mod setups separate." />
+    <meta name="theme-color" content="#0B120F" />
+    <link rel="canonical" href="https://solacelauncher.xyz/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Solace Launcher for Minecraft Java Edition" />
+    <meta property="og:description" content="Solace is a free Minecraft Java Edition launcher for Windows, built to keep your worlds and mod setups separate." />
+    <meta property="og:url" content="https://solacelauncher.xyz/" />
+    <meta property="og:image" content="https://solacelauncher.xyz/solace-logo.png" />
+    <meta property="og:image:alt" content="Solace Launcher logo" />
+    <link rel="icon" type="image/png" href="/solace-logo.png" />
+    <link rel="stylesheet" href="/site.css" />
+    <script type="module" src="/i18n/site-language.js"></script>
+    <script type="module" src="/site-navigation.js"></script>
+    <title>Solace Launcher for Minecraft Java Edition</title>
+  </head>
+  <body>
+    <div class="ambient" aria-hidden="true">
+      <div class="ambient-mesh">
+        <span class="ambient-orb ambient-orb-forest"></span>
+        <span class="ambient-orb ambient-orb-teal"></span>
+        <span class="ambient-orb ambient-orb-forest-low"></span>
+        <span class="ambient-orb ambient-orb-teal-high"></span>
+      </div>
+    </div>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="brand" href="/">
+          <img src="/solace-logo.png" alt="" width="36" height="36" />
+          <bdi>Solace Launcher</bdi>
+        </a>
+        <div class="site-actions">
+          <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-navigation" aria-label="Page sections" data-i18n-label="sectionNavigation">
+            <svg class="nav-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16M4 12h16M4 19h16" /></svg>
+            <svg class="nav-close-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <nav class="section-nav" id="site-navigation" aria-label="Page sections" data-i18n-label="sectionNavigation">
+          <div class="section-nav-links">
+            <!-- Section icons from Lucide -->
+            <a href="#overview" aria-current="location">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+              <span data-i18n="tabOverview">Overview</span>
+            </a>
+            <a href="#features">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg>
+              <span data-i18n="tabFeatures">Features</span>
+            </a>
+            <a href="#releases">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /></svg>
+              <span data-i18n="tabReleases">Releases</span>
+            </a>
+            <a href="#safety">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></svg>
+              <span data-i18n="tabSafety">Safety</span>
+            </a>
+            <a href="#faq">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10" /><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5M12 17h.01" /></svg>
+              <span data-i18n="faqTitle">FAQ</span>
+            </a>
+            <a href="https://github.com/Hamza44221/Solace-Client" target="_blank" rel="noopener noreferrer">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656" /></svg>
+              <bdi>GitHub</bdi>
+              <svg class="nav-external-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 7h10v10M7 17 17 7" /></svg>
+            </a>
+            <a href="https://discord.gg/z94SN8YgHC" target="_blank" rel="noopener noreferrer">
+              <span class="nav-discord-mark" aria-hidden="true"></span>
+              <bdi>Discord</bdi>
+              <svg class="nav-external-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 7h10v10M7 17 17 7" /></svg>
+            </a>
+          </div>
+          <div class="section-nav-actions">
+            <div class="language-picker">
+              <button type="button" class="language-toggle" id="language-toggle" aria-expanded="false" aria-controls="language-options" aria-label="Choose language">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></svg>
+                <span id="language-code" aria-hidden="true">EN</span>
+              </button>
+              <div class="language-menu" role="group" id="language-options" aria-label="Choose language" hidden></div>
+            </div>
+            <a class="nav-download" href="#download" data-i18n="download">Download</a>
+          </div>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <section class="hero" id="overview" aria-labelledby="hero-heading">
+        <div class="hero-copy">
+          <p class="platform" data-i18n="platform">Minecraft Java Edition · Windows</p>
+          <h1 id="hero-heading" data-i18n="heroTitle">A simple Minecraft launcher.</h1>
+          <p class="description" data-i18n="heroDescription">I made Solace to keep my Minecraft instances and mods in one place.</p>
+          <div class="release-status" role="group" aria-label="Release status" data-i18n-label="releaseStatus">
+            <span class="release-badge stable" data-i18n="stableBadge">Stable Release: 3.0</span>
+          </div>
+          <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0_x64-setup.exe" aria-describedby="windows-note" data-i18n="downloadWindows">Download 3.0 for Windows</a>
+          <p class="windows-note" id="windows-note" data-i18n="smartScreen">The Solace 3.0 installer lacks a Windows publisher signature. If SmartScreen appears, use More info to review the warning and check where you downloaded the file.</p>
+        </div>
+      </section>
+      <section class="content-section release-overview" aria-labelledby="release-overview-heading">
+        <div>
+          <h2 id="release-overview-heading" data-i18n="releaseOverviewTitle">What’s new in Solace 3.0</h2>
+          <p class="release-overview-description" data-i18n="releaseOverviewDescription">A new in-game HUD menu, automatic Java setup, and faster downloads.</p>
+        </div>
+        <ul class="release-overview-features">
+          <li data-i18n="releaseOverviewHud">High-resolution HUD menu and editor on Right Shift</li>
+          <li data-i18n="releaseOverviewJava">Automatic Java 8, 17, 21 and 25</li>
+          <li data-i18n="releaseOverviewDownloads">Faster asset and mod downloads</li>
+          <li data-i18n="releaseOverviewPerformance">Dynamic FPS, culling and a lighter HUD</li>
+        </ul>
+      </section>
+      <section class="content-section" id="features" aria-labelledby="features-heading">
+        <h2 id="features-heading" data-i18n="featuresTitle">What’s in Solace</h2>
+        <div class="feature-bento">
+          <article class="feature-lead">
+            <div class="feature-card">
+              <h3 data-i18n="instancesTitle">Separate instances</h3>
+              <p data-i18n="instancesDescription">Each profile keeps its own worlds and settings. Give experimental mods their own profile.</p>
+              <a href="#screenshots"><span data-i18n="seeLauncher">View screenshots</span></a>
+            </div>
+          </article>
+          <article>
+            <div class="feature-card feature-mods">
+              <h3>Modrinth</h3>
+              <p data-i18n="modsDescription">Find mods or shaders and pick where to install them.</p>
+            </div>
+          </article>
+          <article>
+            <div class="feature-card feature-wardrobe">
+              <h3 data-i18n="wardrobeTitle">Wardrobe</h3>
+              <p data-i18n="wardrobeDescription">Preview your skin and capes before opening the game.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section class="content-section" id="screenshots" aria-labelledby="screenshots-heading">
+        <h2 id="screenshots-heading" data-i18n="screenshotsTitle">Screenshots</h2>
+        <div class="screenshots">
+          <figure>
+            <div class="screenshot-frame">
+              <img src="/previews/home.webp" alt="Solace dashboard showing the active instance and Play button" data-i18n-alt="homeAlt" width="1100" height="596" loading="lazy" />
+              <figcaption data-i18n="homeCaption">Home, with the last instance ready to play.</figcaption>
+            </div>
+          </figure>
+          <figure>
+            <div class="screenshot-frame">
+              <img src="/previews/instances.webp" alt="Solace instance manager showing separate Minecraft setups" data-i18n-alt="instancesAlt" width="1100" height="596" loading="lazy" />
+              <figcaption data-i18n="instancesCaption">A few instances side by side.</figcaption>
+            </div>
+          </figure>
+          <figure class="mods-preview">
+            <div class="screenshot-frame">
+              <img src="/previews/mods.webp" alt="Solace Mods Manager with the Modrinth search and tabs for installed mods, resource packs, and shaders" data-i18n-alt="modsAlt" width="1100" height="596" loading="lazy" />
+              <figcaption data-i18n="modsCaption">The built-in Modrinth store for mods, shaders, and resource packs.</figcaption>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <div class="content-section dev-and-updates">
+        <section class="dev-note" aria-labelledby="dev-note-heading">
+          <div class="note-card">
+            <h2 id="dev-note-heading" data-i18n="noteTitle">Why I built Solace</h2>
+            <p data-i18n="noteBuild">I built the launcher with Tauri and React and made a small HUD with Fabric.</p>
+            <p data-i18n="notePlans">Solace 3.0 is free. Follow new releases on GitHub.</p>
+          </div>
+        </section>
+        <section class="updates" id="releases" aria-labelledby="updates-heading">
+          <h2 id="updates-heading" data-i18n="updatesTitle">Recent updates</h2>
+          <article class="release-entry" aria-labelledby="release-3-0-heading">
+            <h3 id="release-3-0-heading"><bdi>Solace 3.0</bdi></h3>
+            <ul>
+              <li data-i18n="releaseInstances">Minecraft 1.14 and newer are now in the catalog. Search instances and manage each one from its menu. The 14-day account expiry is gone — you stay signed in.</li>
+              <li data-i18n="releaseJava">Auto Java picks the right Java version (8, 17, 21, or 25) for whichever Minecraft version you choose.</li>
+              <li data-i18n="releasePerformance">New low-end performance preset and a VulkanMod toggle. Downloads run up to 24 files in parallel.</li>
+              <li data-i18n="releaseFabric">The bundled Fabric HUD works on 15 Minecraft versions, from 1.20.4 to 1.21.11 — and the same HUD ships as a standalone Fabric mod.</li>
+              <li data-i18n="releaseMenu">A rebuilt HUD menu: glass panel, four columns of mod cards, live search, accent presets and custom hex colors, a collapsible rail, and a tab-list badge toggle.</li>
+              <li data-i18n="releaseFreeLook">FreeLook: hold Left Alt from first person to orbit in third person — release to return to your view.</li>
+              <li data-i18n="releaseModules">HUD modules: Combo Counter, Item Durability, Saturation, Played Time, Fullbright / Night Vision, 8-direction Facing, and more.</li>
+              <li data-i18n="releaseChat">Hide Player Chat (server/system chat stays), Chat Heads, and culling for entities and block entities.</li>
+            </ul>
+          </article>
+          <a class="all-releases" href="https://github.com/Hamza44221/Solace-Client/releases" data-i18n="allReleases">All Releases</a>
+        </section>
+      </div>
+      <section id="safety" class="content-section safety" aria-labelledby="safety-heading">
+        <h2 id="safety-heading" data-i18n="tabSafety">Safety</h2>
+        <p data-i18n="safetyIntro">Microsoft sign-in opens in your browser. If Windows shows a SmartScreen warning, check where you downloaded the installer before running it.</p>
+        <ul>
+          <li><a href="#microsoft-sign-in" data-i18n="faqSafetyQuestion">Is Solace safe to use?</a></li>
+          <li><a href="#smartscreen" data-i18n="faqSmartScreenQuestion">Why does Windows SmartScreen warn me?</a></li>
+        </ul>
+      </section>
+      <section id="faq" class="content-section" aria-labelledby="faq-heading">
+        <h2 id="faq-heading" data-i18n="faqTitle">FAQ</h2>
+        <details id="microsoft-sign-in">
+          <summary data-i18n="faqSafetyQuestion">Is Solace safe to use?</summary>
+          <p data-i18n="faqSafetyAnswer">I built Solace with Tauri, Rust and React. Sign-in happens on Microsoft's site in your browser using OAuth 2.0 with PKCE. Solace never sees or stores your Microsoft password.</p>
+        </details>
+        <details id="smartscreen">
+          <summary data-i18n="faqSmartScreenQuestion">Why does Windows SmartScreen warn me?</summary>
+          <p data-i18n="faqSmartScreenAnswer">The Solace 3.0 installer has no Windows publisher signature. SmartScreen may warn about an unknown publisher. Use More info to review the warning, and download Solace from this site or the official GitHub releases.</p>
+        </details>
+        <details>
+          <summary data-i18n="faqFilesQuestion">What files does Solace touch?</summary>
+          <p data-i18n="faqFilesAnswer">Solace keeps instances, mods, settings and downloaded Java runtimes in %APPDATA%\Solace. It also reads skin files you choose and can save a crash report when you ask.</p>
+        </details>
+        <details>
+          <summary data-i18n="faqPrivacyQuestion">Does Solace send my account data anywhere?</summary>
+          <p data-i18n="faqPrivacyAnswer">Solace has no built-in analytics. It keeps your Minecraft session on your PC and uses tokens with Microsoft, Xbox and Minecraft to sign in, manage your profile and launch the game.</p>
+        </details>
+        <details>
+          <summary data-i18n="faqUninstallQuestion">How do I uninstall it?</summary>
+          <p data-i18n="faqUninstallAnswer">Uninstall Solace in Windows Settings under Apps. To remove the remaining data, back up any worlds you want to keep and then delete %APPDATA%\Solace.</p>
+        </details>
+        <details>
+          <summary data-i18n="faqBuildQuestion">Which build am I downloading?</summary>
+          <p data-i18n="faqBuildAnswer">The download is Solace 3.0 for 64-bit Windows.</p>
+        </details>
+        <details>
+          <summary data-i18n="faqAccountQuestion">Which Minecraft account should I use?</summary>
+          <p data-i18n="faqAccountAnswer">Sign in with the Microsoft account that owns Minecraft Java Edition.</p>
+        </details>
+      </section>
+      <section class="content-section install" id="download" aria-labelledby="install-heading">
+        <h2 id="install-heading" data-i18n="installTitle">Install Solace 3.0</h2>
+        <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0_x64-setup.exe" data-i18n="downloadWindows">Download 3.0 for Windows</a>
+        <ol class="install-steps">
+          <li data-i18n="installDownload">Grab the Windows installer from either Download button.</li>
+          <li data-i18n="installRun">Run Solace_3.0_x64-setup.exe, then open Solace from the Start menu.</li>
+          <li data-i18n="installPlay">Sign in with Microsoft, pick an instance, and hit Play.</li>
+        </ol>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div>
+        <bdi>Solace Launcher</bdi>
+        <p data-i18n="footerNote">An independent project, unaffiliated with Mojang or Microsoft.</p>
+      </div>
+      <a href="https://github.com/Hamza44221/Solace-Client" data-i18n="github">Solace on GitHub</a>
+    </footer>
+    <template id="language-check">
+      <!-- Check icon from Lucide -->
+      <svg class="language-check lucide lucide-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+    </template>
+  </body>
+</html>

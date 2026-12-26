@@ -1,0 +1,20 @@
+[
+  {
+    "id": "release-3.0",
+    "releaseVersion": "3.0",
+    "category": "Update",
+    "title": "Solace 3.0 Released",
+    "description": "Customize your HUD, let Solace manage Java, and preview 3D cosmetics in Solace 3.0.",
+    "image": "gradient-1",
+    "body": [
+      "• Minecraft 1.14 and newer are now in the catalog. Search instances and manage each one from its menu. The 14-day account expiry is gone — you stay signed in.",
+      "• Auto Java picks the right Java version (8, 17, 21, or 25) for whichever Minecraft version you choose.",
+      "• New low-end performance preset and a VulkanMod toggle. Downloads run up to 24 files in parallel.",
+      "• The bundled Fabric HUD works on 15 Minecraft versions, from 1.20.4 to 1.21.11 — and the same HUD ships as a standalone Fabric mod.",
+      "• A rebuilt HUD menu: glass panel, four columns of mod cards, live search, accent presets and custom hex colors, a collapsible rail, and a tab-list badge toggle.",
+      "• FreeLook: hold Left Alt from first person to orbit in third person — release to return to your view.",
+      "• HUD modules: Combo Counter, Item Durability, Saturation, Played Time, Fullbright / Night Vision, 8-direction Facing, and more.",
+      "• Hide Player Chat (server/system chat stays), Chat Heads, and culling for entities and block entities."
+    ]
+  }
+]
