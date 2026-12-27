@@ -1,15 +1,15 @@
+import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
 export type JavaMode = 'automatic' | 'manual';
 export type JavaInstallation = { major: number; path: string };
 
-export async function chooseJavaExecutable() {
+export async function chooseJavaExecutable(directory = false) {
   const path = await open({
-    title: 'Choose the Java executable',
-    directory: false,
+    title: directory ? 'Choose an installed Java folder' : 'Choose java.exe or javaw.exe',
+    directory,
     multiple: false,
-    filters: [{ name: 'Java Executable', extensions: ['exe'] }],
+    filters: directory ? undefined : [{ name: 'Java Executable', extensions: ['exe'] }],
   });
-  if (path && !/[\\/]java\.exe$/i.test(path)) throw new Error('Choose a file named java.exe.');
-  return path;
+  return path ? invoke<string>('validate_java_path', { path }) : null;
 }

@@ -96,6 +96,16 @@ async fn access_crash_log(app: AppHandle, instance_id: String, started_at: u64, 
     .map_err(|error| format!("Could not open the crash log: {error}"))?
 }
 
+pub(super) fn failure_details(root: &Path, started: SystemTime) -> Option<String> {
+    let crash = crash_log(root, started).and_then(|path| LogTail::new(&path).ok()?.read(true).ok());
+    let launch = LogTail::new(&root.join(GAME_LOG)).ok().and_then(|mut tail| tail.read(true).ok());
+    match (crash.filter(|text| !text.trim().is_empty()), launch.filter(|text| !text.trim().is_empty())) {
+        (Some(crash), Some(launch)) if crash != launch => Some(format!("{launch}\n\n{crash}")),
+        (Some(crash), _) => Some(crash),
+        (_, launch) => launch,
+    }
+}
+
 pub(super) struct LogTail {
     file: File,
     offset: u64,

@@ -155,18 +155,41 @@ fn java_major(path: &Path) -> Option<u8> {
 
 pub(super) fn custom_path(value: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(value.trim());
-    if !path.is_absolute()
-        || !path.is_file()
-        || !path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.eq_ignore_ascii_case(EXECUTABLE))
-    {
-        return Err(format!(
-            "Choose an installed {EXECUTABLE} in Java Settings."
-        ));
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    if path.is_absolute() {
+        if path.is_dir() {
+            let executable = [java_in(&path), path.join(EXECUTABLE)];
+            if let Some(java) = executable.into_iter().find(|candidate| candidate.is_file()) {
+                return Ok(java);
+            }
+        } else if path.is_file() {
+            if name.eq_ignore_ascii_case(EXECUTABLE) {
+                return Ok(path);
+            }
+            #[cfg(windows)]
+            if name.eq_ignore_ascii_case("javaw.exe") {
+                // Use the matching console binary for reliable version checks and captured logs.
+                let console = path.with_file_name(EXECUTABLE);
+                if console.is_file() {
+                    return Ok(console);
+                }
+            }
+        }
     }
-    Ok(path)
+    if value.trim().is_empty() {
+        Err("No Java installation selected. Browse for java.exe, javaw.exe, or the Java folder.".into())
+    } else {
+        Err(format!("Could not find an installed {EXECUTABLE} at {}. Choose the executable or the Java folder.", path.display()))
+    }
+}
+
+#[tauri::command]
+pub async fn validate_java_path(path: String) -> Result<PathBuf, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let java = custom_path(&path)?;
+        java_major(&java).ok_or_else(|| format!("Could not run Java at {} to check its version.", java.display()))?;
+        Ok(java)
+    }).await.map_err(|error| format!("Java validation was interrupted: {error}"))?
 }
 
 #[tauri::command]
@@ -473,6 +496,26 @@ mod tests {
         }
         assert_eq!(parse_major("not java"), None);
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn picked_java_home_bin_javaw_and_console_resolve_to_one_runtime() {
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        let console = bin.join("java.exe");
+        let windowed = bin.join("javaw.exe");
+        fs::write(&console, []).unwrap();
+        fs::write(&windowed, []).unwrap();
+        for path in [home.path(), &bin, &windowed, &console] {
+            assert_eq!(custom_path(path.to_str().unwrap()).unwrap(), console);
+        }
+        let unrelated = bin.join("other.exe");
+        fs::write(&unrelated, []).unwrap();
+        assert!(custom_path(unrelated.to_str().unwrap()).is_err());
+        assert!(custom_path("").is_err());
+    }
+
 
     #[tokio::test]
     #[ignore = "downloads the official Temurin archive into a temporary directory"]

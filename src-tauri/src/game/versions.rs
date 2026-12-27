@@ -1,4 +1,4 @@
-use std::{collections::HashSet, path::Path, time::Duration};
+use std::{collections::HashSet, path::Path, sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
 use mc_launcher_core::{
     core::version::VersionJson,
@@ -9,7 +9,7 @@ use mc_launcher_core::{
 use reqwest::Client;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tauri::State;
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 
 const MOJANG: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const FABRIC: &str = "https://meta.fabricmc.net/v2/versions/game";
@@ -47,7 +47,7 @@ impl Loader {
 }
 
 #[derive(Default)]
-pub struct CatalogState(OnceCell<Catalog>);
+pub struct CatalogState(Mutex<Option<(Instant, Arc<Catalog>)>>);
 
 #[derive(Clone, Serialize)]
 pub struct VersionInfo {
@@ -83,8 +83,9 @@ struct FabricGameVersion {
 #[tauri::command]
 pub async fn get_available_versions(
     state: State<'_, CatalogState>,
+    refresh: Option<bool>,
 ) -> Result<Vec<VersionInfo>, String> {
-    let catalog = state.0.get_or_try_init(fetch_catalog).await?;
+    let catalog = state.catalog(refresh.unwrap_or(false)).await?;
     Ok(catalog
         .versions
         .iter()
@@ -93,15 +94,38 @@ pub async fn get_available_versions(
 }
 
 impl CatalogState {
+    async fn catalog(&self, force: bool) -> Result<Arc<Catalog>, String> {
+        let mut cached = self.0.lock().await;
+        if !force {
+            if let Some((loaded, catalog)) = &*cached {
+                if loaded.elapsed() < Duration::from_secs(300) {
+                    return Ok(Arc::clone(catalog));
+                }
+            }
+        }
+        match fetch_catalog().await {
+            Ok(catalog) => {
+                let catalog = Arc::new(catalog);
+                *cached = Some((Instant::now(), Arc::clone(&catalog)));
+                Ok(catalog)
+            }
+            Err(error) if !force && cached.is_some() => {
+                eprintln!("[Solace] Could not refresh the Minecraft catalog: {error}");
+                Ok(Arc::clone(&cached.as_ref().unwrap().1))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     async fn supported_version(
         &self,
         id: &str,
         loader: Loader,
-    ) -> Result<(&Catalog, &str), String> {
+    ) -> Result<(Arc<Catalog>, String), String> {
         if catalog_release(id).is_none() {
             return Err("Solace supports Minecraft 1.14 and newer.".into());
         }
-        let catalog = self.0.get_or_try_init(fetch_catalog).await?;
+        let catalog = self.catalog(false).await?;
         let (entry, url) = catalog
             .versions
             .iter()
@@ -113,6 +137,7 @@ impl CatalogState {
                 loader.label()
             ));
         }
+        let url = url.clone();
         Ok((catalog, url))
     }
 
@@ -134,7 +159,7 @@ impl CatalogState {
             .await.map_err(|error| format!("Could not read the Minecraft profile cache: {error}"))?;
         let metadata = match cached {
             Some(cached) => Some(cached),
-            None => match get_json::<VersionJson>(&catalog.client, url).await {
+            None => match get_json::<VersionJson>(&catalog.client, &url).await {
                 Ok(version) if version.id.as_deref() == Some(id) && version.inherits_from.is_none() => Some(version),
                 Ok(_) => return Err("Mojang returned an unexpected version profile.".into()),
                 Err(error) => {
@@ -212,8 +237,10 @@ fn numeric_version(id: &str) -> Option<(u32, u32, u32)> {
 
 async fn fetch_catalog() -> Result<Catalog, String> {
     let client = super::download::client().map_err(|error| error.to_string())?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let manifest_url = format!("{MOJANG}?solace_refresh={now}");
     let (manifest, fabric, neo_versions, forge_versions) = tokio::join!(
-        get_json::<Manifest>(&client, MOJANG),
+        get_json::<Manifest>(&client, &manifest_url),
         get_json::<Vec<FabricGameVersion>>(&client, FABRIC),
         maven_versions(&client, NEOFORGE),
         maven_versions(&client, FORGE),
@@ -231,7 +258,7 @@ async fn fetch_catalog() -> Result<Catalog, String> {
         version.split('-').nth(1).unwrap_or_default().split('.')
             .map(|part| part.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>()
     });
-    let versions = manifest
+    let mut versions: Vec<_> = manifest
         .versions
         .into_iter()
         .filter_map(|version| {
@@ -259,6 +286,7 @@ async fn fetch_catalog() -> Result<Catalog, String> {
             ))
         })
         .collect();
+    versions.sort_by_key(|(entry, _)| std::cmp::Reverse(catalog_release(&entry.id)));
     Ok(Catalog {
         client,
         versions,
@@ -277,6 +305,7 @@ fn provider_or_empty<T>(name: &str, result: Result<Vec<T>, String>) -> Vec<T> {
 async fn get_json<T: DeserializeOwned>(client: &Client, url: &str) -> Result<T, String> {
     client
         .get(url)
+        .header(reqwest::header::CACHE_CONTROL, "no-cache")
         .timeout(Duration::from_secs(15))
         .send()
         .await
@@ -338,7 +367,12 @@ mod tests {
     async fn live_catalog_resolves_vanilla_and_loader_options() {
         let state = CatalogState::default();
         let profile_cache = tempfile::tempdir().unwrap();
-        let catalog = state.0.get_or_try_init(fetch_catalog).await.unwrap();
+        let catalog = state.catalog(true).await.unwrap();
+        assert!(catalog.versions.iter().any(|(version, _)| version.id == "1.21.11"));
+        let cached = state.catalog(false).await.unwrap();
+        assert!(Arc::ptr_eq(&catalog, &cached));
+        let refreshed = state.catalog(true).await.unwrap();
+        assert!(!Arc::ptr_eq(&cached, &refreshed));
         assert!(catalog.versions.iter().any(|(version, _)| version.id == "1.14"));
         assert!(catalog.versions.iter().all(|(version, _)| catalog_release(&version.id).is_some()));
         assert!(catalog.versions.iter().any(

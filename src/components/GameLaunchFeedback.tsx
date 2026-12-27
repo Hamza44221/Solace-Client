@@ -2,9 +2,19 @@ import { invoke } from '@tauri-apps/api/core';
 import { FileText, FolderOpen, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { chooseJavaExecutable } from '../data/java';
 import type { GameLaunch } from '../hooks/useGameLaunch';
 
 export function GameLaunchFeedback({ game }: { game: GameLaunch }) {
+  return (
+    <>
+      <LaunchOutput game={game} />
+      {game.launchError && createPortal(<LaunchErrorDialog game={game} />, document.body)}
+    </>
+  );
+}
+
+function LaunchOutput({ game }: { game: GameLaunch }) {
   const { logText, logsOpen, dismissLogs, progress, launchWarning, dismissLaunchWarning } = game;
   const { instanceId, crashStartedAt } = progress;
   const [dismissedCrash, setDismissedCrash] = useState<number>();
@@ -81,5 +91,82 @@ export function GameLaunchFeedback({ game }: { game: GameLaunch }) {
       {openError && <p role="alert" className="text-sm text-danger">{openError}</p>}
     </section>,
     document.body,
+  );
+}
+
+const failureButton = 'interactive-transition rounded-md border border-ink/10 bg-ink/5 px-3 py-2 text-sm font-semibold enabled:hover:bg-ink/10 disabled:opacity-50';
+
+function LaunchErrorDialog({ game }: { game: GameLaunch }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const failure = game.launchError;
+
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  if (!failure) return null;
+  const { message, code } = failure;
+  const details = failure.log?.trim() || game.logText.trim();
+  const javaFailure = code === 'AUTO_JAVA_FAILED' || code === 'JAVA_PATH_FAILED';
+
+  async function browseJava(directory = false) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const path = await chooseJavaExecutable(directory);
+      if (path) await game.launchWithJava(path);
+    } catch (error) {
+      setNotice(typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not save the selected Java installation.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyLog() {
+    try {
+      await navigator.clipboard.writeText(details && details !== message ? message + '\n\n' + details : message);
+      setNotice('Launch log copied.');
+    } catch {
+      setNotice('Could not copy the launch log.');
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="launch-error-heading"
+      aria-describedby="launch-error-message"
+      onCancel={(event) => { event.preventDefault(); if (!busy) game.dismissLaunchError(); }}
+      className="bg-glass m-auto max-h-[calc(100vh-2rem)] w-[min(92vw,580px)] overflow-y-auto rounded-panel p-6 text-primary shadow-overlay backdrop:bg-window/75"
+    >
+      <h2 id="launch-error-heading" className="text-2xl">Minecraft could not launch</h2>
+      <p id="launch-error-message" className="mt-3 break-words text-sm text-primary">{message}</p>
+      {code === 'AUTO_JAVA_FAILED' && (
+        <p className="mt-2 text-sm text-secondary">Retry Auto Java or select an installed Java runtime to save and use for this launch.</p>
+      )}
+      {details && details !== message && (
+        <pre tabIndex={0} aria-label="Launch log" className="content-scroll mt-4 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-ink/10 bg-window/80 p-3 text-xs text-secondary">
+          {details}
+        </pre>
+      )}
+      <div className="mt-5 flex flex-wrap gap-2">
+        {code === 'AUTO_JAVA_FAILED' && (
+          <button type="button" className={failureButton} disabled={busy} onClick={() => void game.retryLaunch()}>Retry Auto Java download</button>
+        )}
+        {javaFailure && (
+          <>
+            <button type="button" className={failureButton} disabled={busy} onClick={() => void browseJava()}>Browse Java</button>
+            <button type="button" className={failureButton} disabled={busy} onClick={() => void browseJava(true)}>Choose Java folder</button>
+          </>
+        )}
+        <button type="button" className={failureButton} onClick={() => void copyLog()}>Copy log</button>
+        <button type="button" className={failureButton} disabled={busy} onClick={game.dismissLaunchError}>Close</button>
+      </div>
+      {notice && <p role="status" className="mt-3 text-sm text-secondary">{notice}</p>}
+    </dialog>
   );
 }

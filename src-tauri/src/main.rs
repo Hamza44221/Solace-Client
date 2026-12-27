@@ -77,6 +77,7 @@ fn main() {
             game::verify_instance_files,
             game::launch_game,
             game::java::get_java_installations,
+            game::java::validate_java_path,
             game::logs::open_crash_log,
             game::logs::reveal_crash_log,
             game::servers::ping_server,

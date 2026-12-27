@@ -36,8 +36,9 @@ function InstanceDialog({ preferredInstance, mayCreate, onDismiss, onCreated }: 
   const [name, setName] = useState('');
   const [icon, setIcon] = useState<InstanceIcon>('default');
   const [versions, setVersions] = useState<MinecraftVersion[]>([]);
-  const [version, setVersion] = useState('');
-  const [loader, setLoader] = useState<Loader>('vanilla');
+  const [{ version, loader }, setSelection] = useState<{ version: string; loader: Loader }>({ version: '', loader: 'vanilla' });
+  const [refresh, setRefresh] = useState(0);
+  const [loadingVersions, setLoadingVersions] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const compatible = versions.find(({ id }) => id === version)?.loaders ?? [];
@@ -50,35 +51,36 @@ function InstanceDialog({ preferredInstance, mayCreate, onDismiss, onCreated }: 
 
   useEffect(() => {
     let active = true;
-    void invoke<MinecraftVersion[]>('get_available_versions').then((entries) => {
+    setLoadingVersions(true);
+    setError('');
+    void invoke<MinecraftVersion[]>('get_available_versions', { refresh: refresh > 0 }).then((entries) => {
       if (!active) return;
       setVersions(entries);
-      const initial = entries.find(({ id }) => id === preferredInstance?.version)
-        ?? entries.find(({ id }) => id === '1.21.1') ?? entries[0];
-      if (!initial) {
-        setError('No Minecraft releases are available.');
-        return;
-      }
-      setVersion(initial.id);
-      if (preferredInstance && initial.loaders.includes(preferredInstance.loader)) {
-        setLoader(preferredInstance.loader);
-      } else {
-        setLoader(initial.loaders.includes('fabric') ? 'fabric' : 'vanilla');
-      }
+      if (!entries.length) { setError('No Minecraft releases are available.'); return; }
+      setSelection(current => {
+        const initial = entries.find(({ id }) => id === current.version)
+          ?? entries.find(({ id }) => id === preferredInstance?.version) ?? entries[0]!;
+        const candidate = current.version ? current.loader : preferredInstance?.loader;
+        return {
+          version: initial.id,
+          loader: candidate && initial.loaders.includes(candidate) ? candidate : initial.loaders.includes('fabric') ? 'fabric' : 'vanilla',
+        };
+      });
     }).catch((failure) => {
       if (active) setError(typeof failure === 'string' ? failure : 'Could not load Minecraft releases.');
+    }).finally(() => {
+      if (active) setLoadingVersions(false);
     });
     return () => { active = false; };
-  }, [preferredInstance?.loader, preferredInstance?.version]);
+  }, [preferredInstance?.loader, preferredInstance?.version, refresh]);
 
   function changeVersion(next: string) {
-    setVersion(next);
-    if (!versions.find(({ id }) => id === next)?.loaders.includes(loader)) setLoader('vanilla');
+    setSelection(current => ({ version: next, loader: versions.find(({ id }) => id === next)?.loaders.includes(current.loader) ? current.loader : 'vanilla' }));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || !compatible.includes(loader)) return;
+    if (submitting.current || loadingVersions || !compatible.includes(loader)) return;
     if (!mayCreate()) {
       onDismiss();
       return;
@@ -117,14 +119,18 @@ function InstanceDialog({ preferredInstance, mayCreate, onDismiss, onCreated }: 
         </label>
         <label className="grid gap-1.5 text-sm font-semibold" htmlFor="instance-game-version">
           Game Version
-          <select id="instance-game-version" className={fieldStyle} value={version} disabled={busy || !version} onChange={(event) => changeVersion(event.target.value)}>
+          <select id="instance-game-version" className={fieldStyle} value={version} disabled={busy || loadingVersions || !version} onChange={(event) => changeVersion(event.target.value)}>
             {!version && <option value="">{error ? 'Unavailable' : 'Loading releases…'}</option>}
             {versions.map(({ id }) => <option key={id} value={id}>{id}</option>)}
           </select>
         </label>
+        <button type="button" disabled={busy || loadingVersions} onClick={() => { setLoadingVersions(true); setRefresh(value => value + 1); }}
+          className="interactive-transition self-start rounded-md border border-ink/10 bg-ink/5 px-3 py-1.5 text-sm font-semibold enabled:hover:bg-ink/10 disabled:opacity-50">
+          {loadingVersions ? 'Refreshing releases…' : 'Refresh versions'}
+        </button>
         <label className="grid gap-1.5 text-sm font-semibold" htmlFor="instance-mod-loader">
           Mod Loader
-          <select id="instance-mod-loader" className={fieldStyle} value={loader} disabled={busy || !version} onChange={(event) => setLoader(event.target.value as Loader)}>
+          <select id="instance-mod-loader" className={fieldStyle} value={loader} disabled={busy || loadingVersions || !version} onChange={(event) => setSelection(current => ({ ...current, loader: event.target.value as Loader }))}>
             {loaderOrder.map((id) => <option key={id} value={id} disabled={!compatible.includes(id)}>{loaderLabels[id]}</option>)}
           </select>
         </label>
@@ -132,7 +138,7 @@ function InstanceDialog({ preferredInstance, mayCreate, onDismiss, onCreated }: 
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <div className="mt-2 flex justify-end gap-3">
           <button type="button" disabled={busy} onClick={onDismiss} className="interactive-transition rounded-md border border-ink/10 bg-ink/5 px-4 py-2 text-sm font-semibold enabled:hover:border-ink/20 enabled:hover:bg-ink/10 disabled:opacity-50">Cancel</button>
-          <button type="submit" disabled={busy || !compatible.includes(loader)} className="interactive-transition rounded-md border border-accent-emerald/30 bg-accent-emerald/15 px-4 py-2 text-sm font-semibold text-accent-emerald enabled:hover:border-accent-emerald/60 enabled:hover:bg-accent-emerald/25 disabled:opacity-50">{busy ? 'Creating…' : 'Create Instance'}</button>
+          <button type="submit" disabled={busy || loadingVersions || !compatible.includes(loader)} className="interactive-transition rounded-md border border-accent-emerald/30 bg-accent-emerald/15 px-4 py-2 text-sm font-semibold text-accent-emerald enabled:hover:border-accent-emerald/60 enabled:hover:bg-accent-emerald/25 disabled:opacity-50">{busy ? 'Creating…' : 'Create Instance'}</button>
         </div>
       </form>
     </motion.dialog>

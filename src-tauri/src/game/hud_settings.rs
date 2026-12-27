@@ -14,6 +14,16 @@ enum Scale {
     Large,
 }
 
+impl Scale {
+    fn percent(self) -> u8 {
+        match self {
+            Self::Small => 75,
+            Self::Normal => 100,
+            Self::Large => 125,
+        }
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct HudPreferences {
@@ -39,11 +49,18 @@ impl HudPreferences {
         let mut applied: Applied = read(&marker)?.unwrap_or_default();
         let set_scale = self.hud_scale_revision > applied.scale;
         let set_visibility = self.hud_visibility_revision > applied.visibility;
-        if !data.contains_key("scale") || set_scale {
-            data.insert(
-                "scale".into(),
-                serde_json::to_value(self.hud_scale).map_err(|error| error.to_string())?,
-            );
+        if set_scale || !data.contains_key("hudSizePercent") {
+            let scale = if set_scale {
+                self.hud_scale
+            } else {
+                data.get("scale").and_then(Value::as_str).map_or(self.hud_scale, |value| match value {
+                    "small" => Scale::Small,
+                    "normal" => Scale::Normal,
+                    "large" => Scale::Large,
+                    _ => self.hud_scale,
+                })
+            };
+            data.insert("hudSizePercent".into(), Value::from(scale.percent()));
         }
         if !data.contains_key("hudVisible") || set_visibility {
             data.insert(
@@ -98,10 +115,11 @@ mod tests {
         let dir = root.path().join("config");
         fs::create_dir(&dir).unwrap();
         let file = dir.join("solacehud.json");
-        fs::write(&file, r#"{"scale":"small","hudVisible":false,"modules":{"fps":{"x":72,"y":34,"enabled":false}}}"#).unwrap();
+        fs::write(&file, r##"{"scale":"small","hudVisible":false,"accentColor":"#FFB900","performance":["SMART_CAP"],"modules":{"fps":{"x":72,"y":34,"enabled":false}}}"##).unwrap();
         HudPreferences::default().sync(root.path()).unwrap();
         let initial: Value = read(&file).unwrap().unwrap();
         assert_eq!(initial["scale"], "small");
+        assert_eq!(initial["hudSizePercent"], 75);
         assert_eq!(initial["hudVisible"], false);
 
         let settings = HudPreferences {
@@ -112,10 +130,15 @@ mod tests {
         };
         settings.sync(root.path()).unwrap();
         let mut result: Value = read(&file).unwrap().unwrap();
-        assert_eq!(result["scale"], "large");
+        assert_eq!(result["scale"], "small");
+        assert_eq!(result["hudSizePercent"], 125);
         assert_eq!(result["hudVisible"], true);
         assert_eq!(result["modules"], initial["modules"]);
+        assert_eq!(result["accentColor"], initial["accentColor"]);
+        assert_eq!(result["performance"], initial["performance"]);
         result["hudVisible"] = Value::Bool(false);
+        result["hudSizePercent"] = Value::from(117);
+        result["modules"]["fps"]["x"] = Value::from(85);
         write(&file, &result).unwrap();
         settings.sync(root.path()).unwrap();
         let after: Value = read(&file).unwrap().unwrap();

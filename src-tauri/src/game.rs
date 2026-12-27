@@ -38,6 +38,7 @@ use self::versions::{CatalogState, Loader};
 
 const DEFAULT_VERSION: &str = "1.21.1";
 const GAME_LOG: &str = "launcher-game.log";
+const STARTUP_GRACE: Duration = Duration::from_secs(5);
 const MULTIPLE_INSTANCES: &str = "MULTIPLE_INSTANCES";
 const INSTANCE_LOCK_LOG: &str = "Solace-Instance-Lock.txt";
 
@@ -125,6 +126,27 @@ struct FinishedLaunch<'a> {
     instance_id: &'a str,
     playtime_seconds: Option<u64>,
     crash_started_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    log: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct LaunchFailure {
+    message: String,
+    code: Option<&'static str>,
+}
+
+impl From<String> for LaunchFailure {
+    fn from(message: String) -> Self {
+        let code = (message == MULTIPLE_INSTANCES).then_some(MULTIPLE_INSTANCES);
+        Self { message, code }
+    }
+}
+
+impl From<&str> for LaunchFailure {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
 }
 
 fn report(app: &AppHandle, phase: LaunchPhase, message: &str) {
@@ -301,11 +323,12 @@ pub async fn launch_game(
     minimize_on_launch: Option<bool>,
     java_path: Option<String>,
     java_mode: Option<java::JavaMode>,
+    use_global_java: Option<bool>,
     jvm_args: Option<String>,
     fullscreen_on_launch: Option<bool>,
     show_game_log_on_launch: Option<bool>,
     game_preferences: Option<GamePreferences>,
-) -> Result<(), String> {
+) -> Result<(), LaunchFailure> {
     if !(2..=16).contains(&ram_gb) {
         return Err("Choose a RAM allocation between 2 and 16 GB in Settings.".into());
     }
@@ -339,10 +362,18 @@ pub async fn launch_game(
         report(&app, LaunchPhase::Launching, message);
     };
     let java_mode = java_mode.unwrap_or_default();
+    let instance_java = if use_global_java.unwrap_or(false) {
+        None
+    } else {
+        instance.java_path.as_deref().filter(|value| !value.trim().is_empty())
+    };
+    let automatic = instance_java.is_none() && matches!(java_mode, java::JavaMode::Automatic);
     let java = java::resolve(
-        &root, java_version, java_mode,
-        java_path.as_deref(), instance.java_path.as_deref(), status,
-    ).await?;
+        &root, java_version, java_mode, java_path.as_deref(), instance_java, status,
+    ).await.map_err(|message| LaunchFailure {
+        message,
+        code: Some(if automatic { "AUTO_JAVA_FAILED" } else { "JAVA_PATH_FAILED" }),
+    })?;
     status(&format!("Using Java {java_version} at {}", java.display()));
     let mods_dir = if loader == Loader::Vanilla {
         None
@@ -364,6 +395,7 @@ pub async fn launch_game(
         let _ = app.emit("launch-warning", warning);
     }
 
+    let log_token = token.clone();
     let account = Account::Microsoft {
         access_token: token,
         uuid,
@@ -373,7 +405,7 @@ pub async fn launch_game(
         executable: java,
         extra_args,
         ram_gb,
-        automatic: matches!(java_mode, java::JavaMode::Automatic),
+        automatic,
     };
 
     let install_app = app.clone();
@@ -429,53 +461,40 @@ pub async fn launch_game(
     .await
     .map_err(|error| format!("The Minecraft launch task stopped unexpectedly: {error}"))??;
 
-    report(&app, LaunchPhase::Running, &running_message);
-    let mut exit_after_game = false;
-    if let Some(window) = app.get_webview_window("main") {
-        let action = if close_on_launch {
-            if app.state::<crate::tray::TrayState>().enabled() {
-                Some(("close", window.close()))
-            } else {
-                // Keep the process monitor alive until it can save the playtime.
-                let hidden = window.hide();
-                exit_after_game = hidden.is_ok();
-                Some(("close", hidden))
-            }
-        } else if minimize_on_launch.unwrap_or(false) {
-            Some(("minimize", window.minimize()))
-        } else {
-            None
-        };
-        if let Some((action, Err(error))) = action {
-            eprintln!("[Solace] Could not {action} the launcher window: {error}");
-            report(
-                &app,
-                LaunchPhase::Running,
-                &format!("Minecraft is running. Solace could not {action} its window."),
-            );
-        }
-    }
     tauri::async_runtime::spawn_blocking(move || {
-        let exit = if let Some(mut tail) = show_logs.then(|| logs::LogTail::new(&game_log).ok()).flatten() {
-            loop {
-                match child.try_wait() {
-                    Ok(None) => {
-                        tail.emit(&app, false);
-                        std::thread::sleep(Duration::from_millis(250));
+        let mut running = false;
+        let mut exit_after_game = false;
+        let mut tail = show_logs.then(|| logs::LogTail::new(&game_log).ok()).flatten();
+        let exit = loop {
+            match child.try_wait() {
+                Ok(None) => {
+                    if let Some(tail) = &mut tail { tail.emit(&app, false); }
+                    if !running && clock.elapsed() >= STARTUP_GRACE {
+                        running = true;
+                        report(&app, LaunchPhase::Running, &running_message);
+                        if let Some(window) = app.get_webview_window("main") {
+                            let result = if close_on_launch {
+                                let hidden = window.hide();
+                                exit_after_game = hidden.is_ok() && !app.state::<crate::tray::TrayState>().enabled();
+                                hidden
+                            } else if minimize_on_launch.unwrap_or(false) {
+                                window.minimize()
+                            } else {
+                                Ok(())
+                            };
+                            if let Err(error) = result {
+                                report(&app, LaunchPhase::Running,
+                                    &format!("Minecraft is running. Solace could not hide or minimize its window: {error}"));
+                            }
+                        }
                     }
-                    Ok(Some(status)) => {
-                        tail.emit(&app, true);
-                        break Ok(status);
-                    }
-                    Err(error) => {
-                        tail.emit(&app, true);
-                        break Err(error);
-                    }
+                    std::thread::sleep(Duration::from_millis(250));
                 }
+                Ok(Some(status)) => break Ok(status),
+                Err(error) => break Err(error),
             }
-        } else {
-            child.wait()
         };
+        if let Some(tail) = &mut tail { tail.emit(&app, true); }
         let playtime = match instances::add_playtime(&root, &instance_id, clock.elapsed().as_secs()) {
             Ok(total) => Some(total),
             Err(error) => {
@@ -490,6 +509,18 @@ pub async fn launch_game(
             Ok(status) => (LaunchPhase::Error, format!("Minecraft exited with {status}."), true),
             Err(error) => (LaunchPhase::Error, format!("Could not monitor Minecraft: {error}"), report_exists),
         };
+        let failed = matches!(phase, LaunchPhase::Error);
+        let log = if failed {
+            // The window may already be hidden or minimized for a previously healthy process.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            logs::failure_details(&instance_directory, started).map(|text| text.replace(&log_token, "[redacted]"))
+        } else {
+            None
+        };
         eprintln!("[Solace] {message}");
         drop(permit);
         let _ = app.emit("launch-progress", FinishedLaunch {
@@ -498,8 +529,9 @@ pub async fn launch_game(
             instance_id: &instance_id,
             playtime_seconds: playtime,
             crash_started_at: crashed.then(|| logs::epoch_millis(started)),
+            log,
         });
-        if exit_after_game {
+        if exit_after_game && !failed {
             app.exit(0);
         }
     });

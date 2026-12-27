@@ -323,7 +323,7 @@ function AnimatedScreens({ account, getAuthorizedSession, version, preferences, 
 }) {
   const location = useLocation();
   const content = useRef<HTMLDivElement>(null);
-  const game = useGameLaunch(account, getAuthorizedSession, onPlayingChange, onSignIn);
+  const game = useGameLaunch(account, getAuthorizedSession, onPlayingChange, onSignIn, onPreferencesChange);
   function mayCreateInstance() {
     if (account) return true;
     onSignIn('Sign in to create an instance.');

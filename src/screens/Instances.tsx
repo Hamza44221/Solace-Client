@@ -344,7 +344,7 @@ function EditInstanceDialog({ edit, onClose, onSave }: { edit: Edit; onClose: ()
                 <button type="button" className={quietButton} disabled={busy} onClick={() => {
                   setError('');
                   void chooseJavaExecutable().then(path => { if (path) setJavaPath(path); })
-                    .catch(failure => setError(failure instanceof Error ? failure.message : 'Could not open the Java file picker.'));
+                    .catch(failure => setError(typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : 'Could not open the Java file picker.'));
                 }}>Browse…</button>
                 {javaPath && <button type="button" className={quietButton} disabled={busy} onClick={() => setJavaPath('')}>Use global</button>}
               </div>

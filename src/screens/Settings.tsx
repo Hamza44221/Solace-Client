@@ -107,13 +107,13 @@ export function Settings({ account, version, onSignIn, onLogOut, onClearAccounts
     openExternalLink(event, () => setLinkError('Could not open the link in your browser.'));
   }
 
-  async function selectJava() {
+  async function selectJava(directory = false) {
     setJavaError('');
     try {
-      const path = await chooseJavaExecutable();
+      const path = await chooseJavaExecutable(directory);
       if (path) setSettings(current => ({ ...current, javaPath: path, javaMode: 'manual' }));
     } catch (error) {
-      setJavaError(error instanceof Error ? error.message : 'Could not open the Java file picker.');
+      setJavaError(typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not open the Java picker.');
     }
   }
 
@@ -316,8 +316,11 @@ export function Settings({ account, version, onSignIn, onLogOut, onClearAccounts
                 options={[{ value: 'automatic', label: 'Automatic' }, { value: 'manual', label: 'Manual' }]}
                 onChange={value => updateSetting('javaMode', value === 'manual' ? 'manual' : 'automatic')} />
             </SettingRow>
-            <SettingRow htmlFor="choose-java" label="Global Java override" description="Choose java.exe for Manual mode.">
-              <button id="choose-java" type="button" className={secondaryButton} onClick={() => void selectJava()}>Browse…</button>
+            <SettingRow htmlFor="choose-java" label="Global Java override" description="Choose java.exe, javaw.exe, or the Java installation folder for Manual mode.">
+              <div className="flex flex-wrap justify-end gap-2">
+                <button id="choose-java" type="button" className={secondaryButton} onClick={() => void selectJava()}>Browse Java</button>
+                <button type="button" className={secondaryButton} onClick={() => void selectJava(true)}>Choose Java folder</button>
+              </div>
             </SettingRow>
             <p className="my-2 break-all text-xs text-secondary">{settings.javaPath || 'No global override selected'}</p>
             {javaError && <p role="alert" className="mt-2 text-sm text-danger">{javaError}</p>}

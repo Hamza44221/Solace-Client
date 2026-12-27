@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AccountSession } from '../data/account';
 import { readSelectedInstance, saveSelectedInstance } from '../data/instances';
 import type { Instance, InstanceIcon } from '../data/instances';
-import { loadSettings } from '../data/settings';
+import { loadSettings, saveSettings, type Preferences } from '../data/settings';
 import { isCatalogVersion } from '../data/versions';
 
 export type LaunchProgress = {
@@ -14,9 +14,13 @@ export type LaunchProgress = {
   instanceId?: string;
   playtimeSeconds?: number | null;
   crashStartedAt?: number | null;
+  log?: string;
 };
 
-export function useGameLaunch(account: AccountSession | null, getAuthorizedSession: (uuid: string) => Promise<AccountSession>, onPlayingChange: (instance?: Pick<Instance, 'name' | 'version'>) => void, onSignIn: (message: string) => void) {
+type JavaFailureCode = 'AUTO_JAVA_FAILED' | 'JAVA_PATH_FAILED';
+type LaunchError = { message: string; code?: JavaFailureCode; log?: string };
+
+export function useGameLaunch(account: AccountSession | null, getAuthorizedSession: (uuid: string) => Promise<AccountSession>, onPlayingChange: (instance?: Pick<Instance, 'name' | 'version'>) => void, onSignIn: (message: string) => void, onPreferencesChange: (settings: Preferences) => void) {
   const [progress, setProgress] = useState<LaunchProgress>({ phase: 'idle', message: '' });
   const [instances, setInstances] = useState<Instance[] | null>(null);
   const [selectedId, setSelectedId] = useState(() => readSelectedInstance() ?? '');
@@ -25,15 +29,15 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
   const [logsOpen, setLogsOpen] = useState(false);
   const [logText, setLogText] = useState('');
   const [launchWarning, setLaunchWarning] = useState('');
+  const [launchError, setLaunchError] = useState<LaunchError>();
   const selectedInstance = instances?.find(({ id }) => id === selectedId) ?? instances?.[0];
   const lastPlayedInstance = instances?.find(({ id }) => id === lastPlayedId);
   const busy = useRef(false);
   const refresh = useRef(0);
   const ready = useRef<Promise<boolean> | null>(null);
-  const captureLogs = useRef(false);
+  const lastLaunch = useRef<{ instanceId: string; serverAddress?: string } | null>(null);
 
   function dismissLogs() {
-    captureLogs.current = false;
     setLogsOpen(false);
   }
 
@@ -65,13 +69,16 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
         setInstances((current) => current?.map((instance) => instance.id === instanceId
           ? { ...instance, playtimeSeconds } : instance) ?? null);
       }
-      if (captureLogs.current && payload.message) {
+      if (payload.message) {
         setLogText((current) => (current + payload.message + '\n').slice(-32_000));
       }
       setProgress(payload);
+      if (payload.phase === 'error' && payload.code !== 'MULTIPLE_INSTANCES') {
+        setLaunchError({ message: payload.message, log: payload.log });
+      }
     });
     const logs = listen<string>('launch-log', ({ payload }) => {
-      if (active && captureLogs.current) setLogText((current) => (current + payload).slice(-32_000));
+      if (active) setLogText((current) => (current + payload).slice(-32_000));
     });
     const logCleanup = logs.catch(() => undefined);
     const warnings = listen<string>('launch-warning', ({ payload }) => {
@@ -140,7 +147,7 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
     return warning;
   }
 
-  async function launch(instanceId = selectedInstance?.id, serverAddress?: string) {
+  async function launch(instanceId = selectedInstance?.id, serverAddress?: string, useGlobalJava = false) {
     if (!account) {
       onSignIn('Sign in with Microsoft to play.');
       return;
@@ -148,11 +155,15 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
     const instance = instances?.find(({ id }) => id === instanceId);
     if (busy.current || !instance) return;
     if (!isCatalogVersion(instance.version)) {
-      setProgress({ phase: 'error', message: 'Choose a Minecraft 1.14 or newer instance to play.' });
+      const message = 'Choose a Minecraft 1.14 or newer instance to play.';
+      setProgress({ phase: 'error', message });
+      setLaunchError({ message });
       return;
     }
 
     busy.current = true;
+    lastLaunch.current = { instanceId: instance.id, serverAddress };
+    setLaunchError(undefined);
     setLaunchWarning('');
     setSelectedId(instance.id);
     onPlayingChange(instance);
@@ -163,13 +174,12 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
         minimizeOnLaunch, fullscreenOnLaunch, showGameLogOnLaunch, windowResolution, vSync, showFpsOnStartup, defaultServerIp,
         hudScale, hudVisible, hudScaleRevision, hudVisibilityRevision, boostFps, fastRenderer,
       } = loadSettings();
-      captureLogs.current = showGameLogOnLaunch;
       setLogsOpen(showGameLogOnLaunch);
-      setLogText(showGameLogOnLaunch ? 'Preparing to launch…\n' : '');
+      setLogText('Preparing to launch…\n');
       if (!(await ready.current)) throw new Error('Could not connect to the launcher. Restart Solace and try again.');
       const { token, uuid, username } = await getAuthorizedSession(account.uuid);
       await invoke('launch_game', {
-        token, uuid, username, instanceId: instance.id, ramGb, closeOnLaunch, javaPath, javaMode, jvmArgs, minimizeOnLaunch, fullscreenOnLaunch, showGameLogOnLaunch,
+        token, uuid, username, instanceId: instance.id, ramGb, closeOnLaunch, javaPath, javaMode, useGlobalJava, jvmArgs, minimizeOnLaunch, fullscreenOnLaunch, showGameLogOnLaunch,
         gamePreferences: {
           resolution: windowResolution === 'default' ? null : windowResolution.split('x').map(Number),
           vSync, showFpsOnStartup, defaultServerIp: serverAddress ?? defaultServerIp,
@@ -181,15 +191,35 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
     } catch (error) {
       busy.current = false;
       onPlayingChange();
-      const message = typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not launch Minecraft.';
-      if (captureLogs.current) setLogText((current) => (current + message + '\n').slice(-32_000));
-      setProgress(message === 'MULTIPLE_INSTANCES'
-        ? { phase: 'error', code: message, message: 'Close the running Java app before launching Minecraft.' }
-        : { phase: 'error', message });
+      const failure = error && typeof error === 'object' ? error as { message?: string; code?: string } : null;
+      const message = typeof error === 'string' ? error : failure?.message ?? 'Could not launch Minecraft.';
+      setLogText((current) => (current + message + '\n').slice(-32_000));
+      if (failure?.code === 'MULTIPLE_INSTANCES' || message === 'MULTIPLE_INSTANCES') {
+        setProgress({ phase: 'error', code: 'MULTIPLE_INSTANCES', message: 'Close the running Java app before launching Minecraft.' });
+      } else {
+        const code = failure?.code === 'AUTO_JAVA_FAILED' || failure?.code === 'JAVA_PATH_FAILED' ? failure.code : undefined;
+        setProgress({ phase: 'error', message });
+        setLaunchError({ message, code });
+      }
     }
   }
 
+  async function retryLaunch() {
+    const request = lastLaunch.current;
+    if (request) await launch(request.instanceId, request.serverAddress);
+  }
+
+  async function launchWithJava(javaPath: string) {
+    const request = lastLaunch.current;
+    if (!request) return;
+    const next = { ...loadSettings(), javaPath, javaMode: 'manual' as const };
+    saveSettings(next);
+    onPreferencesChange(next);
+    await launch(request.instanceId, request.serverAddress, true);
+  }
+
   return {
+    launchError, dismissLaunchError: () => setLaunchError(undefined), retryLaunch, launchWithJava,
     instances, selectedInstance, lastPlayedInstance, instanceError, selectInstance, instanceCreated,
     updateInstance, duplicateInstance, deleteInstance, progress, launch, signedIn: account !== null,
     logText, logsOpen, dismissLogs, launchWarning, dismissLaunchWarning: () => setLaunchWarning(''),

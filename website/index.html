@@ -93,22 +93,23 @@
           <h1 id="hero-heading" data-i18n="heroTitle">A simple Minecraft launcher.</h1>
           <p class="description" data-i18n="heroDescription">I made Solace to keep my Minecraft instances and mods in one place.</p>
           <div class="release-status" role="group" aria-label="Release status" data-i18n-label="releaseStatus">
-            <span class="release-badge stable" data-i18n="stableBadge">Stable Release: 3.0</span>
+            <span class="release-badge stable" data-i18n="stableBadge">Stable Release: 3.0.1</span>
           </div>
-          <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0_x64-setup.exe" aria-describedby="windows-note" data-i18n="downloadWindows">Download 3.0 for Windows</a>
-          <p class="windows-note" id="windows-note" data-i18n="smartScreen">The Solace 3.0 installer lacks a Windows publisher signature. If SmartScreen appears, use More info to review the warning and check where you downloaded the file.</p>
+          <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0.1_x64-setup.exe" aria-describedby="manual-update-note windows-note" data-i18n="downloadWindows">Download 3.0.1 for Windows</a>
+          <p class="windows-note" id="manual-update-note" data-i18n="manualUpdateNote">If you’re on 3.0, install 3.0.1 manually once. The updater uses a new signing key.</p>
+          <p class="windows-note" id="windows-note" data-i18n="smartScreen">The Solace 3.0.1 installer lacks a Windows publisher signature. If SmartScreen appears, use More info to review the warning and check where you downloaded the file.</p>
         </div>
       </section>
       <section class="content-section release-overview" aria-labelledby="release-overview-heading">
         <div>
-          <h2 id="release-overview-heading" data-i18n="releaseOverviewTitle">What’s new in Solace 3.0</h2>
-          <p class="release-overview-description" data-i18n="releaseOverviewDescription">A new in-game HUD menu, automatic Java setup, and faster downloads.</p>
+          <h2 id="release-overview-heading" data-i18n="releaseOverviewTitle">What’s new in Solace 3.0.1</h2>
+          <p class="release-overview-description" data-i18n="releaseOverviewDescription">A stability update for the launcher and the in-game HUD.</p>
         </div>
         <ul class="release-overview-features">
-          <li data-i18n="releaseOverviewHud">High-resolution HUD menu and editor on Right Shift</li>
-          <li data-i18n="releaseOverviewJava">Automatic Java 8, 17, 21 and 25</li>
-          <li data-i18n="releaseOverviewDownloads">Faster asset and mod downloads</li>
-          <li data-i18n="releaseOverviewPerformance">Dynamic FPS, culling and a lighter HUD</li>
+          <li data-i18n="releaseOverviewHud">HUD settings persist across restarts</li>
+          <li data-i18n="releaseOverviewJava">Manual Java fallback</li>
+          <li data-i18n="releaseOverviewVersions">Refreshed Minecraft version list</li>
+          <li data-i18n="releaseOverviewErrors">Launch errors with copyable logs</li>
         </ul>
       </section>
       <section class="content-section" id="features" aria-labelledby="features-heading">
@@ -163,11 +164,21 @@
           <div class="note-card">
             <h2 id="dev-note-heading" data-i18n="noteTitle">Why I built Solace</h2>
             <p data-i18n="noteBuild">I built the launcher with Tauri and React and made a small HUD with Fabric.</p>
-            <p data-i18n="notePlans">Solace 3.0 is free. Follow new releases on GitHub.</p>
+            <p data-i18n="notePlans">Solace is free. Follow new releases on GitHub.</p>
           </div>
         </section>
         <section class="updates" id="releases" aria-labelledby="updates-heading">
           <h2 id="updates-heading" data-i18n="updatesTitle">Recent updates</h2>
+          <article class="release-entry" aria-labelledby="release-3-0-1-heading">
+            <h3 id="release-3-0-1-heading"><bdi>v3.0.1 Update -&gt;</bdi></h3>
+            <ul>
+              <li data-i18n="patchHudSettings">HUD settings now save across restarts (colors, positions, toggles persist)</li>
+              <li data-i18n="patchJavaFallback">Auto Java manual fallback if the download fails — Retry / Browse Java / Choose Java folder</li>
+              <li data-i18n="patchVersionRefresh">Version list refreshes correctly when Mojang updates the manifest (1.21.11 and 26.4.1 show up)</li>
+              <li data-i18n="patchLaunchErrors">Launch errors now show a real error dialog with a Copy log button</li>
+              <li data-i18n="patchUpdaterRotation">Note: updater signing key was rotated — users on 3.0 need one manual install of 3.0.1; future updates work normally again</li>
+            </ul>
+          </article>
           <article class="release-entry" aria-labelledby="release-3-0-heading">
             <h3 id="release-3-0-heading"><bdi>Solace 3.0</bdi></h3>
             <ul>
@@ -181,6 +192,30 @@
               <li data-i18n="releaseChat">Hide Player Chat (server/system chat stays), Chat Heads, and culling for entities and block entities.</li>
             </ul>
           </article>
+          <details class="release-entry">
+            <summary><bdi>Solace 2.6</bdi></summary>
+            <ul lang="en" dir="ltr">
+              <li>Browse the launcher while signed out and sign in from profile when playing or creating an instance</li>
+              <li>Fixed saved-account click on the Sign-In screen</li>
+              <li>Fixed Classic vs Slim skin variant applying</li>
+              <li>Glassy background behind the FPS HUD</li>
+              <li>Fixed Keystrokes HUD layout (W centered above S, A S D bottom row)</li>
+              <li>Multi-version Fabric HUD support (1.20.4, 1.21.1, 1.21.11)</li>
+              <li>Duplicate Instance</li>
+              <li>Playtime Tracker</li>
+              <li>Toggleable Launch Game Logs popup</li>
+              <li>Crash Log button</li>
+              <li>Updated Discord Rich Presence (Solace Client)</li>
+            </ul>
+          </details>
+          <details class="release-entry">
+            <summary><bdi>Solace 2.5</bdi></summary>
+            <ul lang="en" dir="ltr">
+              <li>Live Server Pinger with Quick Join</li>
+              <li>Animated Keystrokes HUD</li>
+              <li>Custom Instance Icons</li>
+            </ul>
+          </details>
           <a class="all-releases" href="https://github.com/Hamza44221/Solace-Client/releases" data-i18n="allReleases">All Releases</a>
         </section>
       </div>
@@ -200,7 +235,7 @@
         </details>
         <details id="smartscreen">
           <summary data-i18n="faqSmartScreenQuestion">Why does Windows SmartScreen warn me?</summary>
-          <p data-i18n="faqSmartScreenAnswer">The Solace 3.0 installer has no Windows publisher signature. SmartScreen may warn about an unknown publisher. Use More info to review the warning, and download Solace from this site or the official GitHub releases.</p>
+          <p data-i18n="faqSmartScreenAnswer">The Solace 3.0.1 installer has no Windows publisher signature. SmartScreen may warn about an unknown publisher. Use More info to review the warning, and download Solace from this site or the official GitHub releases.</p>
         </details>
         <details>
           <summary data-i18n="faqFilesQuestion">What files does Solace touch?</summary>
@@ -216,7 +251,7 @@
         </details>
         <details>
           <summary data-i18n="faqBuildQuestion">Which build am I downloading?</summary>
-          <p data-i18n="faqBuildAnswer">The download is Solace 3.0 for 64-bit Windows.</p>
+          <p data-i18n="faqBuildAnswer">The download is Solace 3.0.1 for 64-bit Windows.</p>
         </details>
         <details>
           <summary data-i18n="faqAccountQuestion">Which Minecraft account should I use?</summary>
@@ -224,11 +259,11 @@
         </details>
       </section>
       <section class="content-section install" id="download" aria-labelledby="install-heading">
-        <h2 id="install-heading" data-i18n="installTitle">Install Solace 3.0</h2>
-        <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0_x64-setup.exe" data-i18n="downloadWindows">Download 3.0 for Windows</a>
+        <h2 id="install-heading" data-i18n="installTitle">Install Solace 3.0.1</h2>
+        <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0.1_x64-setup.exe" data-i18n="downloadWindows">Download 3.0.1 for Windows</a>
         <ol class="install-steps">
           <li data-i18n="installDownload">Grab the Windows installer from either Download button.</li>
-          <li data-i18n="installRun">Run Solace_3.0_x64-setup.exe, then open Solace from the Start menu.</li>
+          <li data-i18n="installRun">Run Solace_3.0.1_x64-setup.exe, then open Solace from the Start menu.</li>
           <li data-i18n="installPlay">Sign in with Microsoft, pick an instance, and hit Play.</li>
         </ol>
       </section>
