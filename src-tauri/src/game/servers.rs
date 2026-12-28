@@ -1,8 +1,4 @@
-use std::{
-    fmt, io,
-    net::{IpAddr, Ipv6Addr},
-    time::{Duration, Instant},
-};
+use std::{fmt, io, net::{IpAddr, Ipv6Addr, SocketAddr}, time::{Duration, Instant}};
 
 use hickory_resolver::{proto::rr::RData, TokioResolver};
 use serde::{Deserialize, Serialize};
@@ -13,6 +9,8 @@ use tokio::{
     time::timeout,
 };
 use url::Host;
+
+pub(crate) mod icons;
 
 const DEFAULT_PORT: u16 = 25565;
 const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
@@ -57,7 +55,7 @@ impl ServerAddress {
             if !valid_host {
                 return Err(invalid());
             }
-            let parsed = Host::parse(host).map_err(|_| invalid())?;
+            let parsed = Host::parse(host.trim_end_matches('.')).map_err(|_| invalid())?;
             (parsed.to_string(), port)
         };
         let port = port
@@ -106,18 +104,25 @@ pub struct ServerStatus {
     online_players: Option<u32>,
     max_players: Option<u32>,
     latency_ms: u64,
+    #[serde(skip)]
+    public_peer: bool,
 }
 
 #[tauri::command]
 pub async fn ping_server(ip: String) -> Result<Option<ServerStatus>, String> {
     let address = ServerAddress::parse(&ip)?;
+    Ok(read_status(&address).await)
+}
+
+async fn read_status(address: &ServerAddress) -> Option<ServerStatus> {
     let ping = rand::random::<u64>().to_be_bytes();
     let Ok(Ok((mut stream, status, sent))) =
-        timeout(STATUS_TIMEOUT, request_status(&address, ping)).await
+        timeout(STATUS_TIMEOUT, request_status(address, ping)).await
     else {
-        return Ok(None);
+        return None;
     };
     let status_latency = sent.elapsed();
+    let public_peer = stream.peer_addr().is_ok_and(|peer| public_ip(peer.ip()));
 
     // Servers and proxies that close after sending status are still reachable.
     let latency = match timeout(PONG_TIMEOUT, read_packet(&mut stream)).await {
@@ -126,12 +131,32 @@ pub async fn ping_server(ip: String) -> Result<Option<ServerStatus>, String> {
     };
     let mut motd = String::new();
     append_chat(&status.description, &mut motd);
-    Ok(Some(ServerStatus {
+    Some(ServerStatus {
         motd: plain_motd(&motd),
         online_players: status.players.as_ref().map(|players| players.online),
         max_players: status.players.map(|players| players.max),
         latency_ms: latency.as_millis().max(1) as u64,
-    }))
+        public_peer,
+    })
+}
+
+async fn connection_target(address: &ServerAddress) -> (String, u16) {
+    let port = address.port.unwrap_or(DEFAULT_PORT);
+    if port == DEFAULT_PORT && address.host.parse::<IpAddr>().is_err() {
+        if let Ok(Some(redirect)) = timeout(PONG_TIMEOUT, minecraft_srv(&address.host)).await {
+            return redirect;
+        }
+    }
+    (address.host.clone(), port)
+}
+
+pub(super) async fn resolve_server(address: &ServerAddress) -> (Vec<SocketAddr>, u16) {
+    let (host, port) = connection_target(address).await;
+    let endpoints = match timeout(STATUS_TIMEOUT, tokio::net::lookup_host((host, port))).await {
+        Ok(Ok(addrs)) => addrs.collect(),
+        _ => Vec::new(),
+    };
+    (endpoints, port)
 }
 
 async fn request_status(
@@ -139,19 +164,7 @@ async fn request_status(
     ping: [u8; 8],
 ) -> io::Result<(TcpStream, StatusResponse, Instant)> {
     let port = address.port.unwrap_or(DEFAULT_PORT);
-    let redirect = if port == DEFAULT_PORT && address.host.parse::<IpAddr>().is_err() {
-        timeout(PONG_TIMEOUT, minecraft_srv(&address.host))
-            .await
-            .ok()
-            .flatten()
-    } else {
-        None
-    };
-    let (target, target_port) = redirect
-        .as_ref()
-        .map_or((address.host.as_str(), port), |(host, port)| {
-            (host.as_str(), *port)
-        });
+    let (target, target_port) = connection_target(address).await;
     let mut stream = TcpStream::connect((target, target_port)).await?;
 
     // Protocol 767 is Minecraft 1.21.1. Status queries do not log in.
@@ -180,6 +193,21 @@ async fn request_status(
         return Err(invalid_packet());
     }
     Ok((stream, serde_json::from_slice(body)?, sent))
+}
+
+fn public_ip(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            let [first, second, _, _] = ip.octets();
+            first > 0 && first < 224 && !ip.is_private() && !ip.is_loopback() && !ip.is_link_local()
+                && !ip.is_documentation() && !(first == 100 && (64..=127).contains(&second))
+                && !(first == 198 && (18..=19).contains(&second))
+        }
+        IpAddr::V6(ip) => {
+            let [first, second, ..] = ip.segments();
+            first & 0xe000 == 0x2000 && (first, second) != (0x2001, 0xdb8) && first != 0x3fff
+        }
+    }
 }
 
 async fn minecraft_srv(host: &str) -> Option<(String, u16)> {

@@ -1,5 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { ClipboardCopy, Copy, FolderOpen, MoreHorizontal, Pencil, Play, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { ClipboardCopy, Copy, FileText, FolderOpen, MoreHorizontal, Pencil, Play, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,7 +18,7 @@ const menuButton = 'interactive-transition flex w-full items-center gap-2 rounde
 
 type Edit = { action: 'edit' | 'delete'; instance: Instance };
 type InstanceFolder = 'instance' | 'mods' | 'logs' | 'crash-reports' | 'screenshots' | 'config';
-type InstanceAction = InstanceFolder | 'copy-path' | 'copy-id' | 'verify';
+type InstanceAction = InstanceFolder | 'copy-path' | 'copy-id' | 'verify' | 'live-logs';
 
 const folders: { id: InstanceFolder; label: string }[] = [
   { id: 'instance', label: 'Open Instance Folder' },
@@ -42,7 +42,6 @@ export default function Instances({ game, mayCreate }: { game: GameLaunch; mayCr
   const copying = useRef(false);
   const actionPending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const gameBusy = progress.phase === 'launching' || progress.phase === 'running' || verifying !== null;
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const visibleInstances = instances?.filter((instance) => {
     const fields = `${instance.name} ${instance.version} ${loaderLabels[instance.loader]}`.toLocaleLowerCase();
@@ -80,6 +79,10 @@ export default function Instances({ game, mayCreate }: { game: GameLaunch; mayCr
   }
 
   async function runInstanceAction(instance: Instance, action: InstanceAction) {
+    if (action === 'live-logs') {
+      game.openLogs(instance.id);
+      return;
+    }
     if (actionPending.current) return;
     actionPending.current = true;
     setActionError('');
@@ -92,7 +95,7 @@ export default function Instances({ game, mayCreate }: { game: GameLaunch; mayCr
         await navigator.clipboard.writeText(text);
         setNotice(action === 'copy-path' ? 'Instance path copied.' : 'Instance ID copied.');
       } else if (action === 'verify') {
-        setVerifying(instance.name);
+        setVerifying(instance.id);
         const { javaMode, javaPath, fastRenderer } = loadSettings();
         setNotice(await invoke<string>('verify_instance_files', { instanceId: instance.id, javaMode, javaPath, fastRenderer }));
       } else {
@@ -110,7 +113,7 @@ export default function Instances({ game, mayCreate }: { game: GameLaunch; mayCr
     <main className="p-8">
       <header className="mb-6 flex items-center justify-between gap-4">
         <h1 ref={heading} tabIndex={-1} className="text-3xl">Instances</h1>
-        <button type="button" className={quietButton} disabled={gameBusy || (game.signedIn && (!isTauri() || (!instances && !instanceError)))}
+        <button type="button" className={quietButton} disabled={game.signedIn && (!isTauri() || (!instances && !instanceError))}
           onClick={() => { if (mayCreate()) setCreateOpen(true); }}>
           <Plus size={16} aria-hidden="true" /> Create Instance
         </button>
@@ -126,7 +129,7 @@ export default function Instances({ game, mayCreate }: { game: GameLaunch; mayCr
       {instanceError && <p role="alert" className="mb-4 text-sm text-danger">{instanceError}</p>}
       {notice && <p role="status" className="mb-4 break-words text-sm text-secondary">{notice}</p>}
       {duplicating && <p role="status" className="mb-4 text-sm text-secondary">Copying instance files…</p>}
-      {verifying && <p role="status" className="mb-4 break-words text-sm text-secondary">Verifying files for {verifying}…</p>}
+      {verifying && <p role="status" className="mb-4 break-words text-sm text-secondary">Verifying files for {instances?.find(instance => instance.id === verifying)?.name}…</p>}
       {actionError && <p role="alert" className="mb-4 break-words text-sm text-danger">{actionError}</p>}
       {duplicateError && <p role="alert" className="mb-4 break-words text-sm text-danger">{duplicateError}</p>}
       {progress.message && (
@@ -140,21 +143,23 @@ export default function Instances({ game, mayCreate }: { game: GameLaunch; mayCr
 
       {visibleInstances && visibleInstances.length > 0 && (
         <ul className="grid grid-cols-3 gap-6" aria-label="Minecraft instances">
-          {visibleInstances.map((instance) => (
-            <InstanceCard
+          {visibleInstances.map((instance) => {
+            const phase = game.instanceProgress(instance.id).phase;
+            return <InstanceCard
               key={instance.id}
               instance={instance}
               active={instance.id === selectedInstance?.id}
-              gameBusy={gameBusy}
+              gameBusy={phase === 'launching' || phase === 'running' || verifying === instance.id}
               duplicating={duplicating}
-              phase={progress.phase}
+              phase={phase}
+              hasLogs={game.logInstances.some(item => item.id === instance.id)}
               onPlay={() => void game.launch(instance.id)}
               onActivate={() => game.selectInstance(instance.id)}
               onEdit={(action) => setEdit({ action, instance })}
               onDuplicate={() => void duplicateInstance(instance)}
               onAction={(action) => void runInstanceAction(instance, action)}
-            />
-          ))}
+            />;
+          })}
         </ul>
       )}
 
@@ -180,6 +185,7 @@ type CardProps = {
   gameBusy: boolean;
   duplicating: boolean;
   phase: GameLaunch['progress']['phase'];
+  hasLogs: boolean;
   onPlay: () => void;
   onActivate: () => void;
   onEdit: (action: Edit['action']) => void;
@@ -187,12 +193,12 @@ type CardProps = {
   onAction: (action: InstanceAction) => void;
 };
 
-function InstanceCard({ instance, active, gameBusy, duplicating, phase, onPlay, onActivate, onEdit, onDuplicate, onAction }: CardProps) {
+function InstanceCard({ instance, active, gameBusy, duplicating, phase, hasLogs, onPlay, onActivate, onEdit, onDuplicate, onAction }: CardProps) {
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
-  const playLabel = active && phase === 'running' ? 'Running…' : active && phase === 'launching' ? 'Launching…' : 'Play';
+  const playLabel = phase === 'running' ? 'Running…' : phase === 'launching' ? 'Launching…' : 'Play';
   const supported = isCatalogVersion(instance.version);
 
   function positionMenu() {
@@ -244,6 +250,7 @@ function InstanceCard({ instance, active, gameBusy, duplicating, phase, onPlay, 
             aria-label={`Actions for ${instance.name}`}
             className="content-scroll fixed inset-auto m-0 w-[min(264px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-md border border-neutral bg-panel p-1 text-primary shadow-elevated">
             <button type="button" className={menuButton} disabled={gameBusy || duplicating || !supported} onClick={() => chooseAction(onPlay)}><Play size={14} aria-hidden="true" /> Play</button>
+            {hasLogs && <button type="button" className={menuButton} onClick={() => chooseAction(() => onAction('live-logs'))}><FileText size={14} aria-hidden="true" /> View Game Logs</button>}
             <button type="button" className={menuButton} onClick={() => chooseAction(() => onEdit('edit'))}><Pencil size={14} aria-hidden="true" /> Edit Instance</button>
             <button type="button" className={menuButton} disabled={gameBusy || duplicating} onClick={() => chooseAction(onDuplicate)}><Copy size={14} aria-hidden="true" /> Duplicate Instance</button>
             <div className="my-1 border-t border-neutral/60" />
@@ -276,7 +283,7 @@ function InstanceCard({ instance, active, gameBusy, duplicating, phase, onPlay, 
           {active ? (
             <span className="rounded-pill bg-accent-emerald/10 px-2.5 py-1 text-xs font-semibold text-accent-emerald">Active</span>
           ) : (
-            <button type="button" className={`${quietButton} py-1 text-xs`} aria-label={`Set ${instance.name} as active`} onClick={onActivate} disabled={gameBusy}>Set active</button>
+            <button type="button" className={`${quietButton} py-1 text-xs`} aria-label={`Set ${instance.name} as active`} onClick={onActivate}>Set active</button>
           )}
         </div>
       </article>

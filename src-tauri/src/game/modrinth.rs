@@ -1,4 +1,4 @@
-use std::{io::ErrorKind, path::Path, sync::Arc};
+use std::{io::ErrorKind, path::Path};
 
 use reqwest::Client;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -6,8 +6,9 @@ use sha2::{Digest, Sha512};
 use tauri::{AppHandle, State};
 use tokio::{
     fs,
-    io::{AsyncReadExt, AsyncWriteExt, BufWriter},
+    io::{AsyncReadExt, BufWriter},
 };
+use crate::file_io as files;
 
 use super::{
     instances, mods, performance_mods,
@@ -180,9 +181,7 @@ pub async fn install_modrinth_project(
     instance_id: String,
     project_type: ProjectType,
 ) -> Result<String, String> {
-    let _permit = Arc::clone(&state.0).try_lock_owned().map_err(|_| {
-        "Wait for the current operation or close Minecraft before installing a project."
-    })?;
+    let _permit = state.claim(&instance_id)?;
     let root = instances::app_directory(&app)?;
     install_in_instance(&client()?, &root, &instance_id, &project_id, project_type).await
 }
@@ -338,7 +337,7 @@ pub(super) fn is_safe_filename(name: &str, extension: &str) -> bool {
 }
 
 pub(super) async fn file_matches(path: &Path, file: &ProjectFile) -> Result<bool, String> {
-    let metadata = fs::symlink_metadata(path).await.map_err(|error| error.to_string())?;
+    let metadata = files::retry_async(path, "inspect mod", || fs::symlink_metadata(path)).await.map_err(|error| error.to_string())?;
     Ok(metadata.is_file() && metadata.len() == file.size
         && file_hash(path).await?.eq_ignore_ascii_case(&file.hashes.sha512))
 }
@@ -349,7 +348,7 @@ pub(super) async fn download_file(
     destination: &Path,
     replace: bool,
 ) -> Result<bool, String> {
-    match fs::symlink_metadata(destination).await {
+    match files::retry_async(destination, "inspect mod", || fs::symlink_metadata(destination)).await {
         Ok(metadata) => {
             if !metadata.is_file() {
                 return Err(format!("{} is not a regular file.", destination.display()));
@@ -374,14 +373,13 @@ pub(super) async fn download_file(
     }
 
     let error = |message: std::io::Error| format!("Could not save {}: {message}", file.filename);
-    let directory = destination
-        .parent()
-        .ok_or("The download has no destination folder.")?;
-    let temporary = tempfile::Builder::new()
-        .prefix(".solace-download-")
-        .tempfile_in(directory)
-        .map_err(error)?;
-    let mut output = BufWriter::with_capacity(256 * 1024, fs::File::from_std(temporary.reopen().map_err(error)?));
+    let staging_path = destination.to_path_buf();
+    let (temporary, handle) = tauri::async_runtime::spawn_blocking(move || {
+        let temporary = files::stage(&staging_path)?;
+        let handle = files::retry(&staging_path, "open staged mod for", || temporary.reopen())?;
+        Ok::<_, std::io::Error>((temporary, handle))
+    }).await.map_err(|error| error.to_string())?.map_err(error)?;
+    let mut output = BufWriter::with_capacity(256 * 1024, fs::File::from_std(handle));
     eprintln!("[Solace] Downloading {}", file.filename);
     let mut response = client
         .get(&file.url)
@@ -401,7 +399,7 @@ pub(super) async fn download_file(
             break;
         }
         hash.update(&chunk);
-        output.write_all(&chunk).await.map_err(error)?;
+        files::write_all_async(destination, &mut output, &chunk).await.map_err(error)?;
     }
     if size != file.size
         || !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&file.hashes.sha512)
@@ -411,21 +409,18 @@ pub(super) async fn download_file(
             file.filename
         ));
     }
-    output.flush().await.map_err(error)?;
-    output.get_ref().sync_all().await.map_err(error)?;
+    files::flush_async(destination, &mut output).await.map_err(error)?;
+    files::retry_async(destination, "sync mod", || output.get_ref().sync_all()).await.map_err(error)?;
     drop(output);
-    if replace {
-        temporary.persist(destination)
-    } else {
-        temporary.persist_noclobber(destination)
-    }
-    .map_err(|failure| error(failure.error))?;
+    let destination = destination.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || files::publish(temporary, &destination, replace))
+        .await.map_err(|error| error.to_string())?.map_err(error)?;
     Ok(true)
 }
 
 async fn file_hash(path: &Path) -> Result<String, String> {
     let error = |error: std::io::Error| format!("Could not read {}: {error}", path.display());
-    let mut file = fs::File::open(path).await.map_err(error)?;
+    let mut file = files::retry_async(path, "open mod", || fs::File::open(path)).await.map_err(error)?;
     let mut buffer = [0u8; 16 * 1024];
     let mut hash = Sha512::new();
     loop {

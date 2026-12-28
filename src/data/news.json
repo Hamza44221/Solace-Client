@@ -1,5 +1,18 @@
 [
   {
+    "id": "release-3.0.2",
+    "releaseVersion": "3.0.2",
+    "category": "Update",
+    "title": "3.0.2 Update ->",
+    "description": "Run multiple Minecraft instances and show your active server in Discord.",
+    "image": "gradient-1",
+    "body": [
+      "• Removed single-instance limit — multiple Minecraft instances can run at the same time",
+      "• Discord Rich Presence now shows the active server (name, IP, player count, and server icon)",
+      "• Multiple launched instances tracked independently"
+    ]
+  },
+  {
     "id": "release-3.0",
     "releaseVersion": "3.0",
     "category": "Update",

@@ -62,6 +62,9 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10" /><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5M12 17h.01" /></svg>
               <span data-i18n="faqTitle">FAQ</span>
             </a>
+            <a href="#standalone">
+              <span data-i18n="tabStandalone">Standalone</span>
+            </a>
             <a href="https://github.com/Hamza44221/Solace-Client" target="_blank" rel="noopener noreferrer">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656" /></svg>
               <bdi>GitHub</bdi>
@@ -93,23 +96,23 @@
           <h1 id="hero-heading" data-i18n="heroTitle">A simple Minecraft launcher.</h1>
           <p class="description" data-i18n="heroDescription">I made Solace to keep my Minecraft instances and mods in one place.</p>
           <div class="release-status" role="group" aria-label="Release status" data-i18n-label="releaseStatus">
-            <span class="release-badge stable" data-i18n="stableBadge">Stable Release: 3.0.1</span>
+            <span class="release-badge stable" data-i18n="stableBadge">Stable Release: 3.0.2</span>
           </div>
-          <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0.1_x64-setup.exe" aria-describedby="manual-update-note windows-note" data-i18n="downloadWindows">Download 3.0.1 for Windows</a>
-          <p class="windows-note" id="manual-update-note" data-i18n="manualUpdateNote">If you’re on 3.0, install 3.0.1 manually once. The updater uses a new signing key.</p>
-          <p class="windows-note" id="windows-note" data-i18n="smartScreen">The Solace 3.0.1 installer lacks a Windows publisher signature. If SmartScreen appears, use More info to review the warning and check where you downloaded the file.</p>
+          <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0.2_x64-setup.exe" aria-describedby="manual-update-note windows-note" data-i18n="downloadWindows">Download 3.0.2 for Windows</a>
+          <p class="windows-note" id="manual-update-note" data-i18n="manualUpdateNote">If you’re on 3.0, install 3.0.2 manually once. It uses the updater signing key introduced in 3.0.1.</p>
+          <p class="windows-note" id="windows-note" data-i18n="smartScreen">The Solace 3.0.2 installer lacks a Windows publisher signature. If SmartScreen appears, use More info to review the warning and check where you downloaded the file.</p>
         </div>
       </section>
       <section class="content-section release-overview" aria-labelledby="release-overview-heading">
         <div>
-          <h2 id="release-overview-heading" data-i18n="releaseOverviewTitle">What’s new in Solace 3.0.1</h2>
-          <p class="release-overview-description" data-i18n="releaseOverviewDescription">A stability update for the launcher and the in-game HUD.</p>
+          <h2 id="release-overview-heading" data-i18n="releaseOverviewTitle">What’s new in Solace 3.0.2</h2>
+          <p class="release-overview-description" data-i18n="releaseOverviewDescription">Run multiple Minecraft instances and see your active server in Discord.</p>
         </div>
         <ul class="release-overview-features">
-          <li data-i18n="releaseOverviewHud">HUD settings persist across restarts</li>
-          <li data-i18n="releaseOverviewJava">Manual Java fallback</li>
-          <li data-i18n="releaseOverviewVersions">Refreshed Minecraft version list</li>
-          <li data-i18n="releaseOverviewErrors">Launch errors with copyable logs</li>
+          <li data-i18n="releaseOverviewMultilaunch">Play instances side by side</li>
+          <li data-i18n="releaseOverviewDiscord">Server details in Discord</li>
+          <li data-i18n="releaseOverviewFileLocks">Fixed Windows file locks</li>
+          <li data-i18n="releaseOverviewNatives">Verified native files per instance</li>
         </ul>
       </section>
       <section class="content-section" id="features" aria-labelledby="features-heading">
@@ -169,6 +172,16 @@
         </section>
         <section class="updates" id="releases" aria-labelledby="updates-heading">
           <h2 id="updates-heading" data-i18n="updatesTitle">Recent updates</h2>
+          <article class="release-entry" aria-labelledby="release-3-0-2-heading">
+            <h3 id="release-3-0-2-heading"><bdi>3.0.2 Update -&gt;</bdi></h3>
+            <ul>
+              <li data-i18n="release302Multilaunch">Removed single-instance limit — multiple Minecraft instances can run at the same time</li>
+              <li data-i18n="release302Discord">Discord Rich Presence now shows the active server name and player count (no IP) with automatic server icons</li>
+              <li data-i18n="release302FileLocks">Fixed file-lock error (os error 32) when launching multiple instances concurrently</li>
+              <li data-i18n="release302Natives">Each launched instance uses its own verified native files; shared libraries/assets/mods are reused safely</li>
+              <li data-i18n="release302Tracking">Multiple instances tracked independently (separate logs, playtime, launch state)</li>
+            </ul>
+          </article>
           <article class="release-entry" aria-labelledby="release-3-0-1-heading">
             <h3 id="release-3-0-1-heading"><bdi>v3.0.1 Update -&gt;</bdi></h3>
             <ul>
@@ -235,7 +248,7 @@
         </details>
         <details id="smartscreen">
           <summary data-i18n="faqSmartScreenQuestion">Why does Windows SmartScreen warn me?</summary>
-          <p data-i18n="faqSmartScreenAnswer">The Solace 3.0.1 installer has no Windows publisher signature. SmartScreen may warn about an unknown publisher. Use More info to review the warning, and download Solace from this site or the official GitHub releases.</p>
+          <p data-i18n="faqSmartScreenAnswer">The Solace 3.0.2 installer has no Windows publisher signature. SmartScreen may warn about an unknown publisher. Use More info to review the warning, and download Solace from this site or the official GitHub releases.</p>
         </details>
         <details>
           <summary data-i18n="faqFilesQuestion">What files does Solace touch?</summary>
@@ -251,19 +264,33 @@
         </details>
         <details>
           <summary data-i18n="faqBuildQuestion">Which build am I downloading?</summary>
-          <p data-i18n="faqBuildAnswer">The download is Solace 3.0.1 for 64-bit Windows.</p>
+          <p data-i18n="faqBuildAnswer">The download is Solace 3.0.2 for 64-bit Windows.</p>
         </details>
         <details>
           <summary data-i18n="faqAccountQuestion">Which Minecraft account should I use?</summary>
           <p data-i18n="faqAccountAnswer">Sign in with the Microsoft account that owns Minecraft Java Edition.</p>
         </details>
       </section>
+      <section class="content-section standalone" id="standalone" aria-labelledby="standalone-heading">
+        <h2 id="standalone-heading" data-i18n="standaloneTitle">Solace Standalone Mod</h2>
+        <p data-i18n="standaloneIntro">Get the Solace HUD and Right Shift menu in any Fabric session, with any launcher. The mod only runs in game and leaves sign-in as it is.</p>
+        <p data-i18n="standaloneRequirements">Requires Fabric Loader and Fabric API for Minecraft 1.20.4–1.21.11.</p>
+        <h3 data-i18n="standaloneInstallTitle">How to install</h3>
+        <ol class="install-steps">
+          <li data-i18n="standaloneInstallJar">Unzip the download and pick the solacestandalone-&lt;version&gt;.jar that matches your Minecraft version.</li>
+          <li data-i18n="standaloneInstallMods">Put that JAR and the matching Fabric API JAR in your instance’s mods folder.</li>
+          <li data-i18n="standaloneInstallPlay">Start Minecraft with Fabric. Press Right Shift to open the menu and F6 to show or hide the HUD.</li>
+        </ol>
+        <p data-i18n="standaloneConfig">Settings are saved in config/solacestandalone.json. The HUD is disabled when VulkanMod is loaded.</p>
+        <p class="standalone-warning" data-i18n="standaloneConflict">Use either the launcher’s solacehud or solacestandalone in an instance. Running both together is unsupported.</p>
+        <a class="download" href="/downloads/Solace-Standalone-v1.0.zip" download="Solace-Standalone-v1.0.zip" data-i18n="standaloneDownload">Download Standalone Mod (zip)</a>
+      </section>
       <section class="content-section install" id="download" aria-labelledby="install-heading">
-        <h2 id="install-heading" data-i18n="installTitle">Install Solace 3.0.1</h2>
-        <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0.1_x64-setup.exe" data-i18n="downloadWindows">Download 3.0.1 for Windows</a>
+        <h2 id="install-heading" data-i18n="installTitle">Install Solace 3.0.2</h2>
+        <a class="download" href="/downloads/Solace-Setup.exe" download="Solace_3.0.2_x64-setup.exe" data-i18n="downloadWindows">Download 3.0.2 for Windows</a>
         <ol class="install-steps">
           <li data-i18n="installDownload">Grab the Windows installer from either Download button.</li>
-          <li data-i18n="installRun">Run Solace_3.0.1_x64-setup.exe, then open Solace from the Start menu.</li>
+          <li data-i18n="installRun">Run Solace_3.0.2_x64-setup.exe, then open Solace from the Start menu.</li>
           <li data-i18n="installPlay">Sign in with Microsoft, pick an instance, and hit Play.</li>
         </ol>
       </section>

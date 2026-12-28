@@ -7,18 +7,19 @@ pub(crate) mod logs;
 pub(crate) mod modrinth;
 pub(crate) mod mods;
 mod managed_mods;
+mod natives;
 mod performance_mods;
 mod renderer;
 mod tuning;
 pub(crate) mod servers;
+mod server_connection;
+mod sessions;
 pub(crate) mod versions;
 
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -29,21 +30,16 @@ use mc_launcher_core::prelude::{
     Account, InstallRequest, JavaInstallPolicy, LaunchOptions, Launcher, LoaderSpec, ProgressEvent,
 };
 use serde::{Deserialize, Serialize};
-use sysinfo::{ProcessRefreshKind, RefreshKind, System};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::sync::Mutex;
 
 use self::performance_mods::ensure_performance_mods;
+pub use self::sessions::LaunchState;
 use self::versions::{CatalogState, Loader};
+use crate::file_io as files;
 
 const DEFAULT_VERSION: &str = "1.21.1";
 const GAME_LOG: &str = "launcher-game.log";
 const STARTUP_GRACE: Duration = Duration::from_secs(5);
-const MULTIPLE_INSTANCES: &str = "MULTIPLE_INSTANCES";
-const INSTANCE_LOCK_LOG: &str = "Solace-Instance-Lock.txt";
-
-#[derive(Default)]
-pub struct LaunchState(Arc<Mutex<()>>);
 
 struct JvmConfiguration {
     executable: PathBuf,
@@ -113,9 +109,18 @@ enum LaunchPhase {
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct LaunchProgress<'a> {
+    instance_id: &'a str,
     phase: LaunchPhase,
     message: &'a str,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LaunchOutput<'a> {
+    instance_id: &'a str,
+    text: &'a str,
 }
 
 #[derive(Clone, Serialize)]
@@ -138,8 +143,7 @@ pub struct LaunchFailure {
 
 impl From<String> for LaunchFailure {
     fn from(message: String) -> Self {
-        let code = (message == MULTIPLE_INSTANCES).then_some(MULTIPLE_INSTANCES);
-        Self { message, code }
+        Self { message, code: None }
     }
 }
 
@@ -149,9 +153,33 @@ impl From<&str> for LaunchFailure {
     }
 }
 
-fn report(app: &AppHandle, phase: LaunchPhase, message: &str) {
-    eprintln!("[Solace] {message}");
-    let _ = app.emit("launch-progress", LaunchProgress { phase, message });
+fn report(app: &AppHandle, instance_id: &str, phase: LaunchPhase, message: &str) {
+    eprintln!("[Solace] {instance_id}: {message}");
+    let _ = app.emit("launch-progress", LaunchProgress { instance_id, phase, message });
+}
+
+fn output(app: &AppHandle, instance_id: &str, event: &str, text: &str) {
+    let _ = app.emit(event, LaunchOutput { instance_id, text });
+}
+
+#[tauri::command]
+pub fn get_active_launches(state: State<'_, LaunchState>) -> Vec<sessions::ActiveLaunch> {
+    state.active_launches()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveServer {
+    address: String,
+    display_name: Option<&'static str>,
+}
+
+#[tauri::command]
+pub fn get_active_server(state: State<'_, LaunchState>) -> Option<ActiveServer> {
+    state.active_server().map(|address| ActiveServer {
+        display_name: servers::icons::catalog_name(&address),
+        address,
+    })
 }
 
 async fn prepare_fabric_mods(
@@ -180,6 +208,7 @@ async fn prepare_fabric_mods(
         ensure_performance_mods(directory, version).await?;
     } else if mods::has_bundled_hud(app, Loader::Fabric, version) {
         if let Err(error) = performance_mods::ensure_fabric_api(directory, version).await {
+            if error.contains("(Windows error 32)") { return Err(error); }
             let warning = format!("Could not prepare Fabric API: {error}");
             status(&warning);
             return Ok(Some(match renderer.notice {
@@ -191,75 +220,9 @@ async fn prepare_fabric_mods(
     Ok(renderer.notice)
 }
 
-fn java_is_running() -> bool {
-    let system =
-        System::new_with_specifics(RefreshKind::new().with_processes(ProcessRefreshKind::new()));
-    system
-        .processes()
-        .values()
-        .any(|process| is_java_process_name(process.name()))
-}
-
-fn is_java_process_name(name: &str) -> bool {
-    name.eq_ignore_ascii_case("javaw.exe")
-        || name.eq_ignore_ascii_case("java.exe")
-        || (cfg!(not(windows)) && name == "java")
-}
-
-#[tauri::command]
-pub async fn check_running_processes() -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(java_is_running)
-        .await
-        .map_err(|error| format!("Could not check running Java processes: {error}"))
-}
-
-#[tauri::command]
-pub async fn write_crash_log(app: AppHandle, error_message: String) -> Result<(), String> {
-    let desktop = app
-        .path()
-        .desktop_dir()
-        .map_err(|error| format!("Could not find the Desktop folder: {error}"))?;
-    tauri::async_runtime::spawn_blocking(move || save_instance_lock_log(&desktop, &error_message))
-        .await
-        .map_err(|error| format!("Could not save the Desktop log: {error}"))?
-        .map_err(|error| format!("Could not save the Desktop log: {error}"))
-}
-
-fn save_instance_lock_log(desktop: &Path, error_message: &str) -> std::io::Result<()> {
-    let mut log = tempfile::NamedTempFile::new_in(desktop)?;
-    writeln!(
-        log,
-        "Solace launch blocked\n\n{}\n\nClose Minecraft or any other running Java app, then try again.",
-        error_message.trim(),
-    )?;
-    log.persist(desktop.join(INSTANCE_LOCK_LOG))
-        .map_err(|error| error.error)?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn identifies_both_windows_java_executables_by_name() {
-        assert!(is_java_process_name("java.exe"));
-        assert!(is_java_process_name("JAVAW.EXE"));
-        assert!(!is_java_process_name("javascript.exe"));
-        assert!(!is_java_process_name("java.exe.backup"));
-    }
-
-    #[test]
-    fn writes_and_replaces_the_desktop_report() {
-        let desktop = tempfile::tempdir().unwrap();
-        let log = desktop.path().join(INSTANCE_LOCK_LOG);
-        save_instance_lock_log(desktop.path(), "First attempt.").unwrap();
-        save_instance_lock_log(desktop.path(), "Java is already running.").unwrap();
-        let contents = fs::read_to_string(log).unwrap();
-        assert!(contents.contains("Java is already running."));
-        assert!(contents.contains("Close Minecraft"));
-        assert!(!contents.contains("First attempt."));
-    }
 
     #[test]
     fn game_preferences_update_only_configured_options() {
@@ -337,29 +300,31 @@ pub async fn launch_game(
     }
     let extra_args = shlex::split(jvm_args.as_deref().unwrap_or("-XX:+UseG1GC"))
         .ok_or_else(|| "Check the quotes in Settings → Java → Custom JVM Arguments.".to_owned())?;
-    let permit = Arc::clone(&state.0)
-        .try_lock_owned()
-        .map_err(|_| MULTIPLE_INSTANCES)?;
-    if check_running_processes().await? {
-        return Err(MULTIPLE_INSTANCES.into());
-    }
+    let permit = state.claim(&instance_id)?;
+    permit.set_phase(LaunchPhase::Launching);
     let root = instances::app_directory(&app)?;
     let instance = instances::lookup(&root, &instance_id)?;
     let game_dir = instances::game_directory(&root, &instance)?;
     let loader = instance.loader;
     let version = &instance.version;
     let game_preferences = game_preferences.unwrap_or_default();
+    let quick_join = game_preferences.default_server_ip.as_deref()
+        .filter(|address| !address.trim().is_empty())
+        .map(servers::ServerAddress::parse).transpose()?;
     let minecraft_dir = root.join("minecraft");
+    report(&app, &instance_id, LaunchPhase::Launching, "Preparing Minecraft files…");
+    let preparation = state.preparation.lock().await;
     let (java_version, loader_spec, version_metadata) = catalog.launch_options(version, loader, &minecraft_dir).await?;
     let game_log = game_dir.join(GAME_LOG);
     report(
         &app,
+        &instance_id,
         LaunchPhase::Launching,
         &format!("Looking for Java {java_version}…"),
     );
     let show_logs = show_game_log_on_launch.unwrap_or(false);
     let status = |message: &str| {
-        report(&app, LaunchPhase::Launching, message);
+        report(&app, &instance_id, LaunchPhase::Launching, message);
     };
     let java_mode = java_mode.unwrap_or_default();
     let instance_java = if use_global_java.unwrap_or(false) {
@@ -381,7 +346,7 @@ pub async fn launch_game(
         let directory = mods::instance_mods_directory(&game_dir)?;
         if loader == Loader::Fabric {
             if let Some(notice) = prepare_fabric_mods(&app, &directory, version, game_preferences.fast_renderer, status).await? {
-                let _ = app.emit("launch-warning", notice);
+                output(&app, &instance_id, "launch-warning", &notice);
             }
         } else {
             managed_mods::migrate(&directory)
@@ -392,7 +357,7 @@ pub async fn launch_game(
     if loader != Loader::Fabric && game_preferences.fast_renderer {
         let warning = "Fast Renderer is available for compatible Fabric instances. Using this instance’s regular renderer.";
         status(warning);
-        let _ = app.emit("launch-warning", warning);
+        output(&app, &instance_id, "launch-warning", warning);
     }
 
     let log_token = token.clone();
@@ -409,35 +374,38 @@ pub async fn launch_game(
     };
 
     let install_app = app.clone();
-    let running_message = format!("{} is running.", instance.name);
+    let instance_name = instance.name.clone();
+    let running_message = format!("{instance_name} is running.");
     let launch_root = root.clone();
     let instance_directory = game_dir.clone();
     let launching_id = instance_id.clone();
     let (mut child, started, clock) = tauri::async_runtime::spawn_blocking(move || {
         if let Some(directory) = mods_dir.as_deref() {
             match mods::ensure_solace_hud(&install_app, &instance, directory) {
-                Ok(Some(warning)) => report(&install_app, LaunchPhase::Launching, &warning),
+                Ok(Some(warning)) => report(&install_app, &launching_id, LaunchPhase::Launching, &warning),
                 Ok(None) => {},
                 Err(error) => {
                     let message = format!("Could not update Solace HUD for {launching_id}: {error}");
                     if error.kind() != std::io::ErrorKind::NotFound {
                         return Err(message);
                     }
-                    report(&install_app, LaunchPhase::Launching, &format!("{message}. Launching without updating the HUD."));
+                    report(&install_app, &launching_id, LaunchPhase::Launching, &format!("{message}. Launching without updating the HUD."));
                 }
             }
         }
         if loader == Loader::Fabric {
             if let Err(error) = game_preferences.hud.sync(&game_dir) {
                 let warning = format!("Could not sync Solace HUD settings: {error}");
+                if files::lock_retry_exhausted(&error) { return Err(warning); }
                 eprintln!("[Solace] {warning}");
                 if show_logs {
-                    let _ = install_app.emit("launch-log", format!("{warning}\n"));
+                    output(&install_app, &launching_id, "launch-log", &format!("{warning}\n"));
                 }
             }
         }
-        let child = prepare_and_spawn(
+        let (child, started) = prepare_and_spawn(
             &install_app,
+            &launching_id,
             &minecraft_dir,
             &game_dir,
             mods_dir.as_deref(),
@@ -451,7 +419,6 @@ pub async fn launch_game(
             game_preferences,
             show_logs,
         )?;
-        let started = SystemTime::now();
         let clock = Instant::now();
         if let Err(error) = instances::save_last_played(&launch_root, &launching_id) {
             eprintln!("[Solace] Could not save the last played instance {launching_id}: {error}");
@@ -460,18 +427,48 @@ pub async fn launch_game(
     })
     .await
     .map_err(|error| format!("The Minecraft launch task stopped unexpectedly: {error}"))??;
+    drop(preparation);
 
     tauri::async_runtime::spawn_blocking(move || {
         let mut running = false;
         let mut exit_after_game = false;
         let mut tail = show_logs.then(|| logs::LogTail::new(&game_log).ok()).flatten();
+        let mut latest = None;
+        let mut stdout = logs::LogTail::new(&game_log).ok();
+        let mut connection = server_connection::ConnectionWatch::new(child.id());
+        let mut active_server = None;
+        let mut next_server_poll = Instant::now();
+        if let Some(address) = quick_join {
+            connection.connect(address, "quick-join");
+            next_server_poll += Duration::from_secs(1);
+            update_active_server(&app, &permit, &mut connection, &mut active_server);
+        }
         let exit = loop {
             match child.try_wait() {
                 Ok(None) => {
-                    if let Some(tail) = &mut tail { tail.emit(&app, false); }
+                    if let Some(tail) = &mut tail {
+                        if let Ok(text) = tail.read(false) {
+                            if !text.is_empty() {
+                                output(&app, &instance_id, "launch-log", &text.replace(&log_token, "[redacted]"));
+                            }
+                        }
+                    }
+                    if Instant::now() >= next_server_poll {
+                        next_server_poll = Instant::now() + Duration::from_secs(1);
+                        if latest.is_none() {
+                            latest = logs::current_game_log(&instance_directory, started);
+                        }
+                        if let Some(text) = latest.as_mut().and_then(|tail| tail.read_pending().ok()) {
+                            connection.read_log(&text, "latest.log");
+                        } else if let Some(text) = stdout.as_mut().and_then(|tail| tail.read_pending().ok()) {
+                            connection.read_log(&text, GAME_LOG);
+                        }
+                        update_active_server(&app, &permit, &mut connection, &mut active_server);
+                    }
                     if !running && clock.elapsed() >= STARTUP_GRACE {
                         running = true;
-                        report(&app, LaunchPhase::Running, &running_message);
+                        permit.set_phase(LaunchPhase::Running);
+                        report(&app, &instance_id, LaunchPhase::Running, &running_message);
                         if let Some(window) = app.get_webview_window("main") {
                             let result = if close_on_launch {
                                 let hidden = window.hide();
@@ -483,7 +480,7 @@ pub async fn launch_game(
                                 Ok(())
                             };
                             if let Err(error) = result {
-                                report(&app, LaunchPhase::Running,
+                                report(&app, &instance_id, LaunchPhase::Running,
                                     &format!("Minecraft is running. Solace could not hide or minimize its window: {error}"));
                             }
                         }
@@ -494,7 +491,16 @@ pub async fn launch_game(
                 Err(error) => break Err(error),
             }
         };
-        if let Some(tail) = &mut tail { tail.emit(&app, true); }
+        if active_server.take().is_some() {
+            permit.set_server(None);
+            crate::discord_log::write(&app, "server-cleared", serde_json::json!({"reason": "process-exit"}));
+            let _ = app.emit("game-server-changed", ());
+        }
+        if show_logs {
+            if let Some(text) = tail.as_mut().and_then(|tail| tail.read(true).ok()).filter(|text| !text.is_empty()) {
+                output(&app, &instance_id, "launch-log", &text.replace(&log_token, "[redacted]"));
+            }
+        }
         let playtime = match instances::add_playtime(&root, &instance_id, clock.elapsed().as_secs()) {
             Ok(total) => Some(total),
             Err(error) => {
@@ -504,7 +510,7 @@ pub async fn launch_game(
         };
         let report_exists = logs::latest_crash_report(&instance_directory, started).is_some();
         let (phase, message, crashed) = match exit {
-            Ok(status) if status.success() && !report_exists => (LaunchPhase::Idle, "Minecraft closed.".into(), false),
+            Ok(status) if status.success() && !report_exists => (LaunchPhase::Idle, format!("{instance_name} closed."), false),
             Ok(status) if status.success() => (LaunchPhase::Error, "Minecraft closed after writing a crash report.".into(), true),
             Ok(status) => (LaunchPhase::Error, format!("Minecraft exited with {status}."), true),
             Err(error) => (LaunchPhase::Error, format!("Could not monitor Minecraft: {error}"), report_exists),
@@ -531,7 +537,8 @@ pub async fn launch_game(
             crash_started_at: crashed.then(|| logs::epoch_millis(started)),
             log,
         });
-        if exit_after_game && !failed {
+        if exit_after_game && !failed && app.state::<LaunchState>().active_launches().is_empty()
+            && app.get_webview_window("main").is_some_and(|window| window.is_visible().is_ok_and(|visible| !visible)) {
             app.exit(0);
         }
     });
@@ -548,11 +555,8 @@ pub async fn verify_instance_files(
     java_path: Option<String>,
     fast_renderer: Option<bool>,
 ) -> Result<String, String> {
-    let _permit = Arc::clone(&state.0).try_lock_owned()
-        .map_err(|_| "Wait for the current operation or close Minecraft before verifying instance files.")?;
-    if check_running_processes().await? {
-        return Err("Close Minecraft before verifying instance files.".into());
-    }
+    let _permit = state.claim(&instance_id)?;
+    let _preparation = state.preparation.lock().await;
     let root = instances::app_directory(&app)?;
     let instance = instances::lookup(&root, &instance_id)?;
     let game_dir = instances::game_directory(&root, &instance)?;
@@ -575,12 +579,15 @@ pub async fn verify_instance_files(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let launcher = Launcher::new(&minecraft_dir);
-        loaders::install(&launcher, InstallRequest {
+        let installed = loaders::install(&launcher, InstallRequest {
             minecraft_version: instance.version,
             loader,
             java: JavaInstallPolicy::Never,
         }, metadata, &java, &mut |_: ProgressEvent| {})
             .map_err(|error| format!("Could not verify Minecraft files: {error}"))?;
+        let profile = loaders::load_version(&launcher, &installed).map_err(|error| error.to_string())?;
+        natives::prepare(&profile, &minecraft_dir, &game_dir)
+            .map_err(|error| format!("Could not verify Minecraft natives: {error}"))?;
         let mut message = format!("Verified files for {}.", instance.name);
         for warning in warnings {
             message.push(' ');
@@ -590,8 +597,30 @@ pub async fn verify_instance_files(
     }).await.map_err(|error| format!("Instance verification was interrupted: {error}"))?
 }
 
+fn update_active_server(
+    app: &AppHandle,
+    permit: &sessions::InstancePermit,
+    connection: &mut server_connection::ConnectionWatch,
+    active: &mut Option<String>,
+) {
+    let server = connection.active_address();
+    if &server == active { return }
+    if let Some(address) = &server {
+        let host = servers::ServerAddress::parse(address).ok().map(|parsed| parsed.host);
+        crate::discord_log::write(app, "server-detected", serde_json::json!({
+            "host": host, "catalogName": servers::icons::catalog_name(address), "source": connection.reason(),
+        }));
+    } else {
+        crate::discord_log::write(app, "server-cleared", serde_json::json!({"reason": connection.reason()}));
+    }
+    permit.set_server(server.clone());
+    *active = server;
+    let _ = app.emit("game-server-changed", ());
+}
+
 fn prepare_and_spawn(
     app: &AppHandle,
+    instance_id: &str,
     minecraft_dir: &Path,
     game_dir: &Path,
     mods_dir: Option<&Path>,
@@ -604,7 +633,7 @@ fn prepare_and_spawn(
     fullscreen: bool,
     game_preferences: GamePreferences,
     show_logs: bool,
-) -> Result<Child, String> {
+) -> Result<(Child, SystemTime), String> {
     let server_args = server_launch_args(
         minecraft_version,
         game_preferences
@@ -625,6 +654,7 @@ fn prepare_and_spawn(
     let mut next_log = Instant::now();
     report(
         app,
+        instance_id,
         LaunchPhase::Launching,
         &format!(
             "Resolving Minecraft {minecraft_version} ({})…",
@@ -650,14 +680,14 @@ fn prepare_and_spawn(
                     "Downloading Minecraft and libraries…"
                 };
                 if message != last_message {
-                    report(app, LaunchPhase::Launching, message);
+                    report(app, instance_id, LaunchPhase::Launching, message);
                     last_message = message;
                 }
                 let now = Instant::now();
                 if now >= next_log {
                     eprintln!("[Solace] Downloading {label}");
                     if show_logs {
-                        let _ = app.emit("launch-log", format!("Downloading {label}\n"));
+                        output(app, instance_id, "launch-log", &format!("Downloading {label}\n"));
                     }
                     next_log = now + Duration::from_secs(1);
                 }
@@ -674,12 +704,14 @@ fn prepare_and_spawn(
 
     report(
         app,
+        instance_id,
         LaunchPhase::Launching,
         &format!("Starting Minecraft {minecraft_version}…"),
     );
-    let version = launcher
-        .load_version(&installed)
+    let version = loaders::load_version(&launcher, &installed)
         .map_err(|error| format!("Could not load the Minecraft profile: {error}"))?;
+    let natives_directory = natives::prepare(&version, minecraft_dir, game_dir)
+        .map_err(|error| format!("Could not prepare Minecraft natives: {error}"))?;
     let launch = launcher
         .build_launch_command_from_version(
             &version,
@@ -687,6 +719,7 @@ fn prepare_and_spawn(
                 account,
                 java_executable: Some(java),
                 game_directory: Some(game_dir.to_path_buf()),
+                natives_directory: Some(natives_directory),
                 custom_resolution: game_preferences.custom_resolution(fullscreen),
                 launcher_name: "Solace".into(),
                 launcher_version: app.package_info().version.to_string(),
@@ -698,7 +731,7 @@ fn prepare_and_spawn(
     game_preferences.apply(game_dir, minecraft_version, mods_dir)
         .map_err(|error| format!("Could not save Minecraft game preferences: {error}"))?;
 
-    let log = fs::File::create(game_dir.join(GAME_LOG))
+    let log = files::create(game_dir.join(GAME_LOG))
         .map_err(|error| format!("Could not open {GAME_LOG}: {error}"))?;
     let errors = log
         .try_clone()
@@ -734,10 +767,9 @@ fn prepare_and_spawn(
         .stderr(errors);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    if java_is_running() {
-        return Err(MULTIPLE_INSTANCES.into());
-    }
+    let started = SystemTime::now();
     command
         .spawn()
+        .map(|child| (child, started))
         .map_err(|error| format!("Could not start Minecraft: {error}"))
 }

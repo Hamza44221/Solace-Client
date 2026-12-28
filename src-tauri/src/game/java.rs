@@ -16,7 +16,9 @@ use reqwest::{header, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
-use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio::io::BufWriter;
+
+use crate::file_io as files;
 
 use super::{download, instances};
 
@@ -300,7 +302,7 @@ async fn install(
     progress(&format!("Installing Java {major}…"));
     Ok(tauri::async_runtime::spawn_blocking(move || {
         let payload = work.path().join("payload");
-        fs::create_dir(&payload)?;
+        files::create_dir(&payload)?;
         extract_zip(&archive, &payload)?;
         let home = std::iter::once(payload.clone())
             .chain(children(&payload))
@@ -311,10 +313,10 @@ async fn install(
                 return Ok(java_in(&destination));
             }
             let backup = tempfile::tempdir_in(destination.parent().unwrap())?;
-            fs::rename(&destination, backup.path().join(format!("java-{major}")))?;
+            files::rename(&destination, backup.path().join(format!("java-{major}")))?;
             let _ = backup.keep();
         }
-        fs::rename(home, &destination)?;
+        files::rename(home, &destination)?;
         Ok::<_, io::Error>(java_in(&destination))
     }).await??)
 }
@@ -335,7 +337,7 @@ async fn download_archive(
         }
     }
     let mut response = client.get(url.clone()).send().await?.error_for_status()?;
-    let mut output = BufWriter::with_capacity(256 * 1024, tokio::fs::File::create(archive).await?);
+    let mut output = BufWriter::with_capacity(256 * 1024, files::retry_async(archive, "create Java archive", || tokio::fs::File::create(archive)).await?);
     let mut hash = Sha256::new();
     let mut received = 0;
     let mut last_step = 0;
@@ -345,14 +347,14 @@ async fn download_archive(
             return Err("Java archive exceeded its advertised size.".into());
         }
         hash.update(&chunk);
-        output.write_all(&chunk).await?;
+        files::write_all_async(archive, &mut output, &chunk).await?;
         let step = received * 10 / package.size;
         if step > last_step {
             progress(&format!("Downloading Java {major}… {}%", step * 10));
             last_step = step;
         }
     }
-    output.flush().await?;
+    files::flush_async(archive, &mut output).await?;
     drop(output);
     if received != package.size
         || !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&package.checksum)
@@ -396,15 +398,15 @@ async fn ranged_archive(
                 return Err(io::Error::other("Java CDN returned an unexpected byte range.").into());
             }
             let path = directory.join(format!("{i:04}.part"));
-            let mut output = BufWriter::with_capacity(256 * 1024, tokio::fs::File::create(&path).await?);
+            let mut output = BufWriter::with_capacity(256 * 1024, files::retry_async(&path, "create Java archive segment", || tokio::fs::File::create(&path)).await?);
             let mut received = 0;
             while let Some(chunk) = response.chunk().await? {
                 received += chunk.len() as u64;
                 if received > expected { return Err(io::Error::other("Java byte range exceeded its length.").into()); }
-                output.write_all(&chunk).await?;
+                files::write_all_async(&path, &mut output, &chunk).await?;
             }
             if received != expected { return Err(io::Error::other("Java byte range ended early.").into()); }
-            output.flush().await?;
+            files::flush_async(&path, &mut output).await?;
             Ok::<_, download::Error>((path, received))
         }
     })).buffer_unordered(download::WORKERS);
@@ -426,7 +428,7 @@ async fn ranged_archive(
     let checksum = package.checksum.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _workspace = workspace;
-        let mut output = fs::File::create(&archive)?;
+        let mut output = files::create(&archive)?;
         let mut hash = Sha256::new();
         let mut length = 0;
         for path in parts {
@@ -441,7 +443,7 @@ async fn ranged_archive(
 }
 
 fn extract_zip(archive: &Path, root: &Path) -> io::Result<()> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
+    let mut zip = zip::ZipArchive::new(files::open(archive)?)?;
     let mut size = 0u64;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
@@ -461,7 +463,7 @@ fn extract_zip(archive: &Path, root: &Path) -> io::Result<()> {
         }
         let destination = root.join(relative);
         if entry.is_dir() {
-            fs::create_dir_all(destination)?;
+            files::create_dir_all(destination)?;
             continue;
         }
         size = size.saturating_add(entry.size());
@@ -470,8 +472,8 @@ fn extract_zip(archive: &Path, root: &Path) -> io::Result<()> {
                 "Temurin archive expanded beyond its limit.",
             ));
         }
-        fs::create_dir_all(destination.parent().unwrap())?;
-        let mut file = fs::File::create_new(destination)?;
+        files::create_dir_all(destination.parent().unwrap())?;
+        let mut file = files::create_new(destination)?;
         if io::copy(&mut entry, &mut file)? != entry.size() {
             return Err(io::Error::other("Incomplete file in the Temurin ZIP."));
         }

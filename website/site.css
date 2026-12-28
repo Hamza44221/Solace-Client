@@ -713,6 +713,44 @@ h1 {
   border-block-start: 1px solid var(--edge);
 }
 
+.standalone {
+  padding: clamp(1.15rem, 3.2vw, 2rem);
+  border: 1px solid var(--edge);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+
+.standalone > :is(h2, h3) {
+  margin: 0;
+}
+
+.standalone > h3 {
+  margin-block-start: 1.25rem;
+  font-size: 1.05rem;
+}
+
+.standalone p {
+  max-inline-size: 68ch;
+  margin: 0.75rem 0 0;
+  color: var(--secondary);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.standalone .install-steps {
+  margin-block-start: 0.55rem;
+}
+
+.standalone .standalone-warning {
+  border-inline-start: 2px solid var(--brass);
+  padding-inline-start: 0.75rem;
+  color: inherit;
+}
+
+.standalone .download {
+  margin-block-start: 1.15rem;
+}
+
 details {
   padding-block: 0.85rem;
   border-bottom: 1px solid var(--edge);
@@ -880,12 +918,11 @@ details p {
     position: absolute;
     inset-block-start: calc(100% + 0.4rem);
     inset-inline: 0.75rem;
-    flex-direction: column;
-    align-items: stretch;
     gap: 0.35rem;
-    max-block-size: calc(100dvh - 5rem);
-    overflow: auto;
-    overscroll-behavior: contain;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--edge) transparent;
     padding: 0.6rem;
     border: 1px solid var(--edge);
     border-radius: 0.65rem;
@@ -898,10 +935,8 @@ details p {
 
   .section-nav-links {
     flex: none;
-    flex-direction: column;
-    align-items: stretch;
     justify-content: flex-start;
-    gap: 0;
+    gap: 0.2rem;
     padding: 0;
     overflow: visible;
   }
@@ -914,7 +949,4 @@ details p {
     inset-inline: 0.55rem;
   }
 
-  .section-nav .nav-download {
-    inline-size: 100%;
-  }
 }

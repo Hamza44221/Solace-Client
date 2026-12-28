@@ -13,6 +13,7 @@ const legacyLinkKeys = {
 
 const publicEnvKeys = [
   'VITE_SOLACE_DISCORD_CLIENT_ID',
+  'VITE_SOLACE_DISCORD_SERVER_ASSETS',
   'VITE_SOLACE_COSMETICS_BETA',
   ...Object.keys(legacyLinkKeys),
 ];

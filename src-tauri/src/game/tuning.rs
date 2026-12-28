@@ -1,7 +1,9 @@
+use crate::file_io as files;
+
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, Write},
+    io,
     path::Path,
     process::{Command, Stdio},
 };
@@ -92,7 +94,7 @@ pub(super) fn apply(
         return Ok(());
     }
     let options_path = directory.join("options.txt");
-    let original = match fs::read_to_string(&options_path) {
+    let original = match files::read_to_string(&options_path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
@@ -118,11 +120,12 @@ pub(super) fn apply(
         let _ = writeln!(content, "{key}:{value}");
     }
     if content != original {
-        write(&options_path, content.as_bytes())?;
+        files::write_atomic(&options_path, content.as_bytes())?;
     }
 
     if low_end {
         if let Err(error) = configure_sodium(directory, mods_dir) {
+            if files::lock_retry_exhausted(&error) { return Err(error); }
             eprintln!("[Solace] Could not apply the optional Sodium settings: {error}");
         }
     }
@@ -146,7 +149,7 @@ fn configure_sodium(directory: &Path, mods_dir: Option<&Path>) -> io::Result<()>
         return Ok(());
     }
     let mut value = if exists {
-        serde_json::from_slice::<serde_json::Value>(&fs::read(&config)?)?
+        serde_json::from_slice::<serde_json::Value>(&files::read(&config)?)?
     } else {
         serde_json::json!({})
     };
@@ -158,6 +161,7 @@ fn configure_sodium(directory: &Path, mods_dir: Option<&Path>) -> io::Result<()>
         .or_insert(serde_json::json!({}))
         .as_object_mut()
         .ok_or_else(|| io::Error::other("Invalid Sodium performance section"))?;
+    let previous = performance.clone();
     for key in [
         "use_entity_culling",
         "use_particle_culling",
@@ -165,18 +169,9 @@ fn configure_sodium(directory: &Path, mods_dir: Option<&Path>) -> io::Result<()>
     ] {
         performance.insert(key.to_owned(), true.into());
     }
-    fs::create_dir_all(config.parent().unwrap())?;
-    write(&config, &serde_json::to_vec_pretty(&value)?)
-}
-
-fn write(path: &Path, data: &[u8]) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| io::Error::other("Missing preferences directory"))?;
-    let mut output = tempfile::NamedTempFile::new_in(parent)?;
-    output.write_all(data)?;
-    output.persist(path).map_err(|error| error.error)?;
-    Ok(())
+    if exists && *performance == previous { return Ok(()); }
+    files::create_dir_all(config.parent().unwrap())?;
+    files::write_atomic(&config, &serde_json::to_vec_pretty(&value)?)
 }
 
 #[cfg(test)]

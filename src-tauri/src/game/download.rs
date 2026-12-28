@@ -15,7 +15,8 @@ use mc_launcher_core::{
 use reqwest::Client;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio::io::BufWriter;
+use crate::file_io as files;
 
 pub(super) const WORKERS: usize = 24;
 const BUFFER_BYTES: usize = 256 * 1024;
@@ -58,7 +59,7 @@ pub(super) fn client() -> Result<Client, Error> {
 
 fn cache_matches(transfer: &Transfer) -> Result<bool, Error> {
     let path = &transfer.task.destination;
-    let metadata = match fs::symlink_metadata(path) {
+    let metadata = match files::retry(path, "inspect download", || fs::symlink_metadata(path)) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error.into()),
@@ -75,26 +76,31 @@ fn cache_matches(transfer: &Transfer) -> Result<bool, Error> {
     }
     Ok(match &transfer.task.checksum {
         Some(Checksum::Sha1(expected)) => {
-            let mut hash = Sha1::new();
-            io::copy(&mut File::open(path)?, &mut hash)?;
-            format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected)
+            files::retry(path, "verify SHA-1", || {
+                let mut hash = Sha1::new();
+                io::copy(&mut File::open(path)?, &mut hash)?;
+                Ok(format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected))
+            })?
         }
         Some(Checksum::Sha256(expected)) => {
-            let mut hash = Sha256::new();
-            io::copy(&mut File::open(path)?, &mut hash)?;
-            format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected)
+            files::retry(path, "verify SHA-256", || {
+                let mut hash = Sha256::new();
+                io::copy(&mut File::open(path)?, &mut hash)?;
+                Ok(format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected))
+            })?
         }
         None if transfer.size.is_some() => true,
-        None => valid_library(path, metadata.len()),
+        None => valid_library(path, metadata.len())?,
     })
 }
 
-fn valid_library(path: &Path, length: u64) -> bool {
-    length > 0
-        && File::open(path)
-            .ok()
-            .and_then(|file| zip::ZipArchive::new(file).ok())
-            .is_some_and(|archive| !archive.is_empty())
+fn valid_library(path: &Path, length: u64) -> io::Result<bool> {
+    if length == 0 { return Ok(false); }
+    files::retry(path, "verify library archive", || match zip::ZipArchive::new(File::open(path)?) {
+        Ok(archive) => Ok(!archive.is_empty()),
+        Err(zip::result::ZipError::Io(error)) if files::is_locked(&error) => Err(error),
+        Err(_) => Ok(false),
+    })
 }
 
 async fn transfer(client: &Client, item: &Transfer) -> Result<bool, Error> {
@@ -107,14 +113,17 @@ async fn transfer(client: &Client, item: &Transfer) -> Result<bool, Error> {
         .destination
         .parent()
         .ok_or("The download has no parent directory.")?;
-    tokio::fs::create_dir_all(parent).await?;
-    let temp = tempfile::Builder::new()
-        .prefix(".solace-download-")
-        .tempfile_in(parent)?;
+    files::retry_async(parent, "create download directory", || tokio::fs::create_dir_all(parent)).await?;
+    let destination = task.destination.clone();
+    let (temp, handle) = tokio::task::spawn_blocking(move || {
+        let temp = files::stage(&destination)?;
+        let handle = files::retry(&destination, "open staged download for", || temp.reopen())?;
+        Ok::<_, io::Error>((temp, handle))
+    }).await??;
     let mut response = client.get(&task.url).send().await?.error_for_status()?;
     let length = item.size.or_else(|| response.content_length());
     let mut writer =
-        BufWriter::with_capacity(BUFFER_BYTES, tokio::fs::File::from_std(temp.reopen()?));
+        BufWriter::with_capacity(BUFFER_BYTES, tokio::fs::File::from_std(handle));
     let mut sha1 = matches!(task.checksum, Some(Checksum::Sha1(_))).then(Sha1::new);
     let mut sha256 = matches!(task.checksum, Some(Checksum::Sha256(_))).then(Sha256::new);
     let mut received = 0u64;
@@ -129,9 +138,9 @@ async fn transfer(client: &Client, item: &Transfer) -> Result<bool, Error> {
         if let Some(hash) = &mut sha256 {
             hash.update(&chunk);
         }
-        writer.write_all(&chunk).await?;
+        files::write_all_async(&task.destination, &mut writer, &chunk).await?;
     }
-    writer.flush().await?;
+    files::flush_async(&task.destination, &mut writer).await?;
     drop(writer);
     let matches = match &task.checksum {
         Some(Checksum::Sha1(expected)) => {
@@ -141,13 +150,16 @@ async fn transfer(client: &Client, item: &Transfer) -> Result<bool, Error> {
             format!("{:x}", sha256.unwrap().finalize()).eq_ignore_ascii_case(expected)
         }
         None if item.size.is_some() => true,
-        None => valid_library(temp.path(), received),
+        None => {
+            let path = temp.path().to_path_buf();
+            tokio::task::spawn_blocking(move || valid_library(&path, received)).await??
+        }
     };
     if !matches || length.is_some_and(|expected| expected != received) {
         return Err(io::Error::other("Downloaded file failed its integrity check.").into());
     }
-    temp.persist(&task.destination)
-        .map_err(|failure| failure.error)?;
+    let destination = task.destination.clone();
+    tokio::task::spawn_blocking(move || files::publish(temp, &destination, true)).await??;
     Ok(true)
 }
 
@@ -212,7 +224,7 @@ async fn run(
                 },
             }),
             Err(error) => {
-                first_error = Some(io::Error::other(format!("{}: {error}", task.label)));
+                first_error = Some(io::Error::other(format!("{} ({}): {error}", task.label, task.destination.display())));
                 break;
             }
         }
@@ -236,7 +248,7 @@ pub(super) fn append_file(
     path: &Path,
     hash: &mut Sha256,
 ) -> io::Result<u64> {
-    let mut input = File::open(path)?;
+    let mut input = files::open(path)?;
     let mut buffer = vec![0; BUFFER_BYTES];
     let mut total = 0;
     loop {
@@ -257,7 +269,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
-    use tokio::{io::AsyncReadExt, net::TcpListener, task::JoinSet};
+    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener, task::JoinSet};
 
     #[tokio::test]
     async fn bounded_requests_reuse_verified_cache() -> Result<(), Error> {
@@ -314,6 +326,12 @@ mod tests {
         );
         assert!((16..=WORKERS).contains(&observed));
         // The listener is gone now. A network miss would fail here.
+        // Windows may allow the game to share reads while denying replace or write.
+        #[cfg(windows)]
+        let _in_use = {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::OpenOptions::new().read(true).share_mode(1).open(&files[0].task.destination)?
+        };
         run(&client, files, &mut progress).await?;
         Ok(())
     }

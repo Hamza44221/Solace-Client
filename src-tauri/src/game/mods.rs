@@ -1,11 +1,13 @@
 use std::{
     fs,
-    io::{self, ErrorKind, Read, Write},
+    io::{self, ErrorKind, Read},
     path::{Path, PathBuf},
 };
 
 use serde::Serialize;
 use tauri::{path::BaseDirectory, AppHandle, Manager, State};
+
+use crate::file_io as files;
 
 use super::{
     instances::{self, Instance},
@@ -83,7 +85,12 @@ fn reconcile_unbundled_hud(directory: &Path, version: &str) -> io::Result<()> {
     for filename in [SOLACE_HUD_FILENAME, LEGACY_HUD_FILENAME] {
         let installed = directory.join(filename);
         if regular_file_exists(&installed)? {
-            if disabled || has_compatible_hud || validate_hud(&installed, version).is_err() {
+            let compatible = match validate_hud(&installed, version) {
+                Ok(()) => true,
+                Err(error) if files::lock_retry_exhausted(&error) => return Err(error),
+                Err(_) => false,
+            };
+            if disabled || has_compatible_hud || !compatible {
                 archive_hud(&installed, directory)?;
             } else {
                 has_compatible_hud = true;
@@ -97,15 +104,14 @@ fn write_hud_warning(mods: &Path, warning: &str) -> io::Result<()> {
     let instance_directory = mods
         .parent()
         .ok_or_else(|| io::Error::other("Missing instance directory"))?;
-    let mut log = tempfile::NamedTempFile::new_in(instance_directory)?;
-    writeln!(log, "{warning}")?;
-    log.persist(instance_directory.join(HUD_LOG_FILENAME))
-        .map_err(|error| error.error)?;
-    Ok(())
+    let path = instance_directory.join(HUD_LOG_FILENAME);
+    let message = format!("{warning}\n");
+    if regular_file_exists(&path)? && files::read(&path)? == message.as_bytes() { return Ok(()); }
+    files::write_atomic(&path, message.as_bytes())
 }
 
 fn validate_hud(source: &Path, version: &str) -> io::Result<()> {
-    let mut archive = zip::ZipArchive::new(fs::File::open(source)?)?;
+    let mut archive = zip::ZipArchive::new(files::open(source)?)?;
     let metadata: serde_json::Value = serde_json::from_reader(archive.by_name("fabric.mod.json")?)?;
     if matches!(metadata["id"].as_str(), Some("solacehud" | "astrahud"))
         && metadata["depends"]["minecraft"].as_str() == Some(version)
@@ -122,7 +128,7 @@ fn validate_hud(source: &Path, version: &str) -> io::Result<()> {
 }
 
 pub(super) fn update_solace_hud(source: &Path, directory: &Path) -> io::Result<()> {
-    let jar = fs::read(source)?;
+    let jar = files::read(source)?;
     let enabled = directory.join(SOLACE_HUD_FILENAME);
     let disabled = directory.join(format!("{SOLACE_HUD_FILENAME}{DISABLED}"));
     let legacy_enabled = directory.join(LEGACY_HUD_FILENAME);
@@ -132,11 +138,8 @@ pub(super) fn update_solace_hud(source: &Path, directory: &Path) -> io::Result<(
     } else {
         &enabled
     };
-    if !regular_file_exists(destination)? || fs::read(destination)? != jar {
-        let mut staged = tempfile::NamedTempFile::new_in(directory)?;
-        staged.write_all(&jar)?;
-        staged.as_file().sync_all()?;
-        staged.persist(destination).map_err(|error| error.error)?;
+    if !regular_file_exists(destination)? || files::read(destination)? != jar {
+        files::write_atomic(destination, &jar)?;
         eprintln!("[Solace] Updated Solace HUD at {}", destination.display());
     }
     for old in [&enabled, &legacy_enabled, &legacy_disabled] {
@@ -170,7 +173,7 @@ fn archive_hud(path: &Path, mods: &Path) -> io::Result<()> {
         path.file_name()
             .ok_or_else(|| io::Error::other("Missing HUD filename"))?,
     );
-    fs::rename(path, &destination)?;
+    files::rename(path, &destination)?;
     let _ = archive.keep();
     eprintln!("[Solace] Archived old HUD at {}", destination.display());
     Ok(())
@@ -202,7 +205,7 @@ fn system_name(filename: &str, path: &Path) -> Option<&'static str> {
 }
 
 pub(super) fn fabric_id(path: &Path) -> Option<String> {
-    let mut jar = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
+    let mut jar = zip::ZipArchive::new(files::open(path).ok()?).ok()?;
     let manifest = jar.by_name("fabric.mod.json").ok()?;
     let mut bytes = Vec::new();
     manifest.take(64 * 1024).read_to_end(&mut bytes).ok()?;
@@ -292,7 +295,7 @@ fn toggle_mod(directory: &Path, filename: &str) -> Result<(), String> {
             ))
         }
     }
-    fs::rename(directory.join(filename), destination)
+    files::rename(directory.join(filename), destination)
         .map_err(|error| format!("Could not change the status of {filename}: {error}"))
 }
 
@@ -303,7 +306,7 @@ fn remove_mod(directory: &Path, filename: &str) -> Result<(), String> {
     }
     managed_mods::remember_removal(directory, jar_filename)
         .map_err(|error| format!("Could not record removal of {filename}: {error}"))?;
-    fs::remove_file(directory.join(filename))
+    files::remove_file(directory.join(filename))
         .map_err(|error| format!("Could not delete {filename}: {error}"))
 }
 
@@ -314,7 +317,7 @@ pub fn get_installed_mods(
     instance_id: String,
 ) -> Result<Vec<InstalledMod>, String> {
     let (instance, directory) = selected_mods(&app, &instance_id)?;
-    if let Ok(_permit) = state.0.try_lock() {
+    if let Ok(_permit) = state.claim(&instance_id) {
         managed_mods::migrate(&directory)
             .map_err(|error| format!("Could not migrate legacy mod filenames: {error}"))?;
         if let Err(error) = ensure_solace_hud(&app, &instance, &directory) {
@@ -331,10 +334,7 @@ pub fn toggle_mod_status(
     instance_id: String,
     filename: String,
 ) -> Result<(), String> {
-    let _permit = state
-        .0
-        .try_lock()
-        .map_err(|_| "Close Minecraft before changing mods.")?;
+    let _permit = state.claim(&instance_id)?;
     let (_, directory) = selected_mods(&app, &instance_id)?;
     toggle_mod(&directory, &filename)
 }
@@ -346,10 +346,7 @@ pub fn delete_mod(
     instance_id: String,
     filename: String,
 ) -> Result<(), String> {
-    let _permit = state
-        .0
-        .try_lock()
-        .map_err(|_| "Close Minecraft before deleting mods.")?;
+    let _permit = state.claim(&instance_id)?;
     let (_, directory) = selected_mods(&app, &instance_id)?;
     remove_mod(&directory, &filename)
 }

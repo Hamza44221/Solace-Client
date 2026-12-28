@@ -2,6 +2,8 @@
 
 mod auth;
 mod data_directory;
+mod discord_log;
+mod file_io;
 mod game;
 mod tray;
 mod wardrobe;
@@ -28,6 +30,7 @@ fn main() {
 
     builder
         .setup(|app| {
+            file_io::initialize(app.handle());
             data_directory::prepare(app.handle())?;
             game::instances::initialize(app.handle()).map_err(std::io::Error::other)?;
             let config = app
@@ -56,6 +59,7 @@ fn main() {
         .manage(auth::AuthState::default())
         .manage(game::LaunchState::default())
         .manage(game::versions::CatalogState::default())
+        .manage(game::servers::icons::ServerIcons::default())
         .manage(tray::TrayState::default())
         .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
@@ -76,13 +80,15 @@ fn main() {
             game::instances::get_instance_path,
             game::verify_instance_files,
             game::launch_game,
+            game::get_active_launches,
+            game::get_active_server,
+            discord_log::discord_rpc_trace,
             game::java::get_java_installations,
             game::java::validate_java_path,
             game::logs::open_crash_log,
             game::logs::reveal_crash_log,
             game::servers::ping_server,
-            game::check_running_processes,
-            game::write_crash_log,
+            game::servers::icons::discord_server_status,
             game::mods::get_installed_mods,
             game::mods::toggle_mod_status,
             game::mods::delete_mod,

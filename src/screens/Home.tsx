@@ -6,7 +6,6 @@ import { ArrowRight, LoaderCircle, Play } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AccountAvatar } from '../components/AccountAvatar';
-import { LaunchConflictModal } from '../components/LaunchConflictModal';
 import { NewsModal } from '../components/NewsModal';
 import type { AccountProfile } from '../data/account';
 import { formatPlaytime } from '../data/instances';
@@ -14,7 +13,7 @@ import { navPath } from '../data/nav';
 import { newsForVersion, newsTones } from '../data/news';
 import type { NewsArticle } from '../data/news';
 import { loaderLabels } from '../data/versions';
-import type { GameLaunch, LaunchProgress } from '../hooks/useGameLaunch';
+import type { GameLaunch } from '../hooks/useGameLaunch';
 
 const dashboard: Variants = {
   hidden: { opacity: 0 },
@@ -41,11 +40,11 @@ export function Home({ account, game, version, onSignIn }: {
   onSignIn: () => void;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
-  const [dismissedConflict, setDismissedConflict] = useState<LaunchProgress>();
   const [article, setArticle] = useState<NewsArticle>();
   const { instances, selectedInstance, lastPlayedInstance, instanceError, progress, launch } = game;
   const isLaunching = progress.phase === 'launching';
   const isRunning = progress.phase === 'running';
+  const quickLaunchPhase = game.instanceProgress(lastPlayedInstance?.id).phase;
   return (
     <main className="content-scroll h-full w-full overflow-y-auto overflow-x-hidden p-8">
       <motion.div
@@ -140,7 +139,7 @@ export function Home({ account, game, version, onSignIn }: {
                   type="button"
                   aria-label={`Quick Play ${lastPlayedInstance.name}`}
                   aria-describedby={progress.message ? 'launch-status' : undefined}
-                  disabled={isLaunching || isRunning}
+                  disabled={quickLaunchPhase === 'launching' || quickLaunchPhase === 'running'}
                   onClick={() => void launch(lastPlayedInstance.id)}
                   className="interactive-transition inline-flex shrink-0 items-center gap-1.5 rounded-md border border-accent-emerald/25 bg-accent-emerald/10 px-2.5 py-1.5 text-sm font-semibold text-accent-emerald enabled:hover:border-accent-emerald/50 enabled:hover:bg-accent-emerald/20 disabled:opacity-50"
                 >
@@ -187,7 +186,6 @@ export function Home({ account, game, version, onSignIn }: {
           </ul>
         </motion.section>
       </motion.div>
-      <LaunchConflictModal open={progress.code === 'MULTIPLE_INSTANCES' && dismissedConflict !== progress} onDismiss={() => setDismissedConflict(progress)} />
       <NewsModal article={article} onClose={() => setArticle(undefined)} />
     </main>
   );

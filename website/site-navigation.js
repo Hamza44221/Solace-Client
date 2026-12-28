@@ -51,12 +51,13 @@ function revealActiveTab() {
   clearTimeout(revealTimer);
   revealTimer = setTimeout(() => {
     revealTimer = undefined;
-    if (!tabStrip.contains(current) || tabStrip.scrollWidth <= tabStrip.clientWidth) return;
-    const strip = tabStrip.getBoundingClientRect();
+    const scroller = mobileLayout.matches ? navigation : tabStrip;
+    if (!scroller.contains(current) || scroller.scrollWidth <= scroller.clientWidth) return;
+    const strip = scroller.getBoundingClientRect();
     const tab = current.getBoundingClientRect();
     if (tab.left < strip.left || tab.right > strip.right) {
       const offset = tab.left < strip.left ? tab.left - strip.left - 3 : tab.right - strip.right + 3;
-      tabStrip.scrollBy({ left: offset, behavior: 'instant' });
+      scroller.scrollBy({ left: offset, behavior: 'instant' });
     }
   }, 120);
 }

@@ -13,7 +13,6 @@ import { Titlebar } from './components/Titlebar';
 import { UpdateModal } from './components/UpdateModal';
 import { accountId, clearAccount, clearAllAccounts, clearSavedSession, mergeRestoredSession, readSavedAccount, readSavedAccounts, restoreAccountSession, saveAccount, sessionNeedsRefresh } from './data/account';
 import type { AccountProfile, AccountSession, AccountSkin, SavedAccount } from './data/account';
-import type { Instance } from './data/instances';
 import { NAV, navPath } from './data/nav';
 import { formatReleaseVersion } from './data/release';
 import { version as packageVersion } from '../package.json';
@@ -21,6 +20,7 @@ import { loadSettings } from './data/settings';
 import type { Preferences } from './data/settings';
 import { TokenPreview } from './dev/TokenPreview';
 import { useGameLaunch } from './hooks/useGameLaunch';
+import { useDiscordPresence } from './hooks/useDiscordPresence';
 import { useUpdater } from './hooks/useUpdater';
 import type { UpdateStatus } from './hooks/useUpdater';
 import { Home } from './screens/Home';
@@ -36,7 +36,6 @@ const Servers = lazy(() => import('./screens/Servers'));
 const Wardrobe = lazy(() => import('./screens/Wardrobe'));
 const homePath = navPath(NAV[0].id);
 const tokensPath = '/dev/tokens';
-const discordClientId = import.meta.env.VITE_SOLACE_DISCORD_CLIENT_ID?.trim();
 
 export function App() {
   const navigate = useNavigate();
@@ -48,12 +47,10 @@ export function App() {
   const [installingUpdate, setInstallingUpdate] = useState<Update | null>(null);
   const [version, setVersion] = useState(packageVersion);
   const [preferences, setPreferences] = useState(loadSettings);
-  const [playingInstance, setPlayingInstance] = useState<Pick<Instance, 'name' | 'version'>>();
   const activeAccount = useRef(account);
   const accountRevision = useRef(0);
   const signingOut = useRef(false);
   const activeLoginRequest = useRef<LoginRequest | null>(null);
-  const discordRequest = useRef(Promise.resolve());
   const { status: updateStatus, checkForUpdates } = useUpdater();
   const missingUpdateEndpoint = updateStatus.phase === 'current' && updateStatus.missingEndpoint === true;
   const showUpdate = useCallback(() => {
@@ -171,34 +168,7 @@ export function App() {
     setSavedAccounts(readSavedAccounts());
   }, [account]);
 
-  useEffect(() => {
-    if (!isTauri() || !discordClientId || !/^\d{17,20}$/.test(discordClientId)) return;
-    let current = true;
-    discordRequest.current = discordRequest.current.then(async () => {
-      if (!current) return;
-      if (!preferences.discordRichPresence) {
-        await invoke('plugin:discordrpc|disconnect');
-        return;
-      }
-      const activity = {
-        ...(playingInstance && { details: `Playing ${playingInstance.name}`, state: `Minecraft ${playingInstance.version}` }),
-        activityType: 'playing',
-        statusDisplayType: playingInstance ? 'details' : 'name',
-        assets: { largeImage: 'solace-logo', largeText: 'Solace Client' },
-      };
-      try {
-        await invoke('plugin:discordrpc|set_activity', { activity });
-      } catch {
-        // The native connection survives a webview reload. Reopen it only when publishing fails.
-        if (!current) return;
-        await invoke('plugin:discordrpc|disconnect').catch(() => {});
-        if (!current) return;
-        await invoke('plugin:discordrpc|connect', { clientId: discordClientId });
-        if (current) await invoke('plugin:discordrpc|set_activity', { activity });
-      }
-    }).catch((error: unknown) => console.debug('Discord Rich Presence unavailable', error));
-    return () => { current = false; };
-  }, [playingInstance, preferences.discordRichPresence]);
+  useDiscordPresence(preferences.discordRichPresence);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -237,7 +207,7 @@ export function App() {
       <Routes>
         <Route element={<AppLayout account={account} savedAccounts={savedAccounts} showSolaceLogo={preferences.showSolaceLogo} updatePhase={updateStatus.phase} onSwitchAccount={switchAccount} onSignIn={openSignIn} onLogOut={logOut} onShowUpdate={showUpdate} />}>
           <Route index element={<Navigate to={homePath} replace />} />
-          <Route path="*" element={<AnimatedScreens account={account} getAuthorizedSession={getAuthorizedSession} version={version} preferences={preferences} onSignIn={openSignIn} onSkinChange={updateSkin} onLogOut={logOut} onClearAccounts={forgetAccounts} onShowUpdate={showUpdate} onPreferencesChange={setPreferences} onPlayingChange={setPlayingInstance} />} />
+          <Route path="*" element={<AnimatedScreens account={account} getAuthorizedSession={getAuthorizedSession} version={version} preferences={preferences} onSignIn={openSignIn} onSkinChange={updateSkin} onLogOut={logOut} onClearAccounts={forgetAccounts} onShowUpdate={showUpdate} onPreferencesChange={setPreferences} />} />
         </Route>
       </Routes>
       <Login request={loginRequest} onDismiss={() => showSignIn(null)} onComplete={completeLogin} savedAccounts={savedAccounts} />
@@ -308,7 +278,7 @@ function AppLayout({ account, savedAccounts, showSolaceLogo, updatePhase, onSwit
   );
 }
 
-function AnimatedScreens({ account, getAuthorizedSession, version, preferences, onSignIn, onSkinChange, onLogOut, onClearAccounts, onShowUpdate, onPreferencesChange, onPlayingChange }: {
+function AnimatedScreens({ account, getAuthorizedSession, version, preferences, onSignIn, onSkinChange, onLogOut, onClearAccounts, onShowUpdate, onPreferencesChange }: {
   account: AccountSession | null;
   getAuthorizedSession: (uuid: string, prompt?: boolean) => Promise<AccountSession>;
   version: string;
@@ -319,11 +289,10 @@ function AnimatedScreens({ account, getAuthorizedSession, version, preferences, 
   onClearAccounts: () => Promise<void>;
   onShowUpdate: () => void;
   onPreferencesChange: (preferences: Preferences) => void;
-  onPlayingChange: (instance?: Pick<Instance, 'name' | 'version'>) => void;
 }) {
   const location = useLocation();
   const content = useRef<HTMLDivElement>(null);
-  const game = useGameLaunch(account, getAuthorizedSession, onPlayingChange, onSignIn, onPreferencesChange);
+  const game = useGameLaunch(account, getAuthorizedSession, onSignIn, onPreferencesChange);
   function mayCreateInstance() {
     if (account) return true;
     onSignIn('Sign in to create an instance.');

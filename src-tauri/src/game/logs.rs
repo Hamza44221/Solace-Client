@@ -5,11 +5,14 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
+
+use crate::file_io as files;
 
 use super::{instances, GAME_LOG};
 
 const MAX_CHUNK_BYTES: u64 = 8192;
+const MAX_PENDING_BYTES: u64 = 256 * 1024;
 
 pub(super) fn epoch_millis(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)
@@ -33,6 +36,11 @@ fn instance_subfolder(root: &Path, name: &str) -> Option<PathBuf> {
     let directory = root.join(name);
     let expected = fs::canonicalize(root).ok()?.join(name);
     (fs::canonicalize(&directory).ok()? == expected && directory.is_dir()).then_some(directory)
+}
+
+pub(super) fn current_game_log(root: &Path, started: SystemTime) -> Option<LogTail> {
+    let path = instance_subfolder(root, "logs")?.join("latest.log");
+    (safe_file(&path)? >= started).then(|| LogTail::new(&path).ok()).flatten()
 }
 
 pub(super) fn latest_crash_report(root: &Path, started: SystemTime) -> Option<PathBuf> {
@@ -114,27 +122,29 @@ pub(super) struct LogTail {
 
 impl LogTail {
     pub(super) fn new(path: &Path) -> io::Result<Self> {
-        Ok(Self { file: File::open(path)?, offset: 0, partial: Vec::new() })
+        Ok(Self { file: files::open(path)?, offset: 0, partial: Vec::new() })
     }
 
-    pub(super) fn emit(&mut self, app: &AppHandle, finished: bool) {
-        match self.read(finished) {
-            Ok(text) if !text.is_empty() => { let _ = app.emit("launch-log", text); }
-            Err(error) => eprintln!("[Solace] Could not read live Minecraft logs: {error}"),
-            _ => {}
-        }
-    }
-
-    fn read(&mut self, finished: bool) -> io::Result<String> {
+    pub(super) fn read(&mut self, finished: bool) -> io::Result<String> {
         let length = self.file.metadata()?.len();
-        let first = self.offset.min(length).max(length.saturating_sub(MAX_CHUNK_BYTES));
+        let first = if self.offset > length { 0 } else { self.offset }.max(length.saturating_sub(MAX_CHUNK_BYTES));
+        self.read_range(first, length, finished)
+    }
+
+    pub(super) fn read_pending(&mut self) -> io::Result<String> {
+        let length = self.file.metadata()?.len();
+        let first = if self.offset > length { 0 } else { self.offset };
+        self.read_range(first, length.min(first + MAX_PENDING_BYTES), false)
+    }
+
+    fn read_range(&mut self, first: u64, end: u64, finished: bool) -> io::Result<String> {
         if first != self.offset {
             self.partial.clear();
             self.offset = first;
         }
         let mut bytes = Vec::new();
         self.file.seek(SeekFrom::Start(first))?;
-        (&mut self.file).take(length - first).read_to_end(&mut bytes)?;
+        (&mut self.file).take(end - first).read_to_end(&mut bytes)?;
         self.offset = first + bytes.len() as u64;
         self.partial.extend(bytes);
         let end = if finished || self.partial.len() > MAX_CHUNK_BYTES as usize {
@@ -181,5 +191,24 @@ mod tests {
         assert_eq!(tail.read(false).unwrap(), "Café\n");
         assert_eq!(tail.read(true).unwrap(), "last");
         assert!(tail.read(true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn current_log_tail_ignores_stale_runs_and_keeps_early_connection_lines() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("logs");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("latest.log");
+        let started = SystemTime::now();
+        fs::write(&path, "Joining a previous server\n").unwrap();
+        fs::OpenOptions::new().write(true).open(&path).unwrap()
+            .set_modified(started - Duration::from_secs(60)).unwrap();
+        assert!(current_game_log(root.path(), started).is_none());
+        let line = "[09:00:00] [Render thread/INFO]: Connecting to mc.hypixel.net, 25565\n";
+        fs::write(&path, format!("{line}{}", "Normal game log line\n".repeat(2000))).unwrap();
+        fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(started).unwrap();
+        let mut tail = current_game_log(root.path(), started).unwrap();
+        assert!(tail.read_pending().unwrap().starts_with(line));
+        assert!(tail.read_pending().unwrap().is_empty());
     }
 }

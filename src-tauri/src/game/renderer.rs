@@ -2,6 +2,8 @@ use std::{fs, path::{Path, PathBuf}};
 
 use serde::Deserialize;
 
+use crate::file_io as files;
+
 use super::{managed_mods, modrinth::{self, ProjectFile}, mods::{fabric_id, regular_file_exists}};
 
 const KEY: &str = "vulkanmod";
@@ -87,7 +89,7 @@ fn park(active: Option<PathBuf>, cached: &Path) -> Result<(), String> {
             return Ok(());
         }
         regular_file_exists(cached).map_err(error)?;
-        fs::rename(active, cached).map_err(error)?;
+        files::rename(active, cached).map_err(error)?;
     }
     Ok(())
 }
@@ -140,7 +142,7 @@ pub(super) async fn prepare(directory: &Path, version: &str, requested: bool) ->
                 return Err("The downloaded archive is missing the VulkanMod mod ID.".into());
             }
             managed_mods::record(directory, KEY, &file.filename).map_err(|error| error.to_string())?;
-            fs::rename(&cached, &active).map_err(|error| format!("Could not activate VulkanMod: {error}"))?;
+            files::rename(&cached, &active).map_err(|error| format!("Could not activate VulkanMod: {error}"))?;
         } else {
             managed_mods::install(&client, directory, KEY, file, true).await?;
         }

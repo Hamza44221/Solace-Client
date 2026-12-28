@@ -1,13 +1,14 @@
 use std::{
     collections::HashSet,
     fs::{self, File},
-    io::{self, BufReader, Write},
+    io::{self, BufReader},
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
+
+use crate::file_io as files;
 
 use super::{
     mods,
@@ -54,34 +55,7 @@ pub(super) fn app_directory(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn initialize(app: &AppHandle) -> Result<(), String> {
     let root = app_directory(app)?;
     initialize_registry(&root)
-        .map_err(|error| format!("Could not initialize Minecraft instances: {error}"))?;
-    if !super::java_is_running() {
-        migrate_mod_filenames(&root);
-    }
-    Ok(())
-}
-
-fn migrate_mod_filenames(root: &Path) {
-    let instances = match read_instances(root) {
-        Ok(instances) => instances,
-        Err(error) => {
-            eprintln!("[Solace] Could not read instances for mod filename migration: {error}");
-            return;
-        }
-    };
-    for instance in instances {
-        let result = (|| {
-            let game_dir = game_directory(root, &instance)?;
-            if game_dir.join("mods").symlink_metadata().is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
-                return Ok(());
-            }
-            let directory = mods::instance_mods_directory(&game_dir)?;
-            super::managed_mods::migrate(&directory).map_err(|error| error.to_string())
-        })();
-        if let Err(error) = result {
-            eprintln!("[Solace] Could not migrate mod filenames for {}: {error}", instance.id);
-        }
-    }
+        .map_err(|error| format!("Could not initialize Minecraft instances: {error}"))
 }
 
 #[tauri::command]
@@ -140,7 +114,7 @@ pub fn get_last_played_instance(app: AppHandle) -> Result<Option<String>, String
 }
 
 fn read_last_played(root: &Path) -> io::Result<Option<String>> {
-    match fs::read_to_string(root.join(LAST_PLAYED)) {
+    match files::read_to_string(root.join(LAST_PLAYED)) {
         Ok(id) => Ok(Some(id)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
@@ -148,13 +122,8 @@ fn read_last_played(root: &Path) -> io::Result<Option<String>> {
 }
 
 pub(super) fn save_last_played(root: &Path, id: &str) -> io::Result<()> {
-    let mut temporary = tempfile::NamedTempFile::new_in(root)?;
-    temporary.write_all(id.as_bytes())?;
-    temporary.as_file().sync_all()?;
-    temporary
-        .persist(root.join(LAST_PLAYED))
-        .map_err(|error| error.error)?;
-    Ok(())
+    if read_last_played(root)?.as_deref() == Some(id) { return Ok(()); }
+    files::write_atomic(&root.join(LAST_PLAYED), id.as_bytes())
 }
 
 #[tauri::command]
@@ -217,9 +186,7 @@ pub async fn duplicate_instance(
     state: State<'_, LaunchState>,
     id: String,
 ) -> Result<Instance, String> {
-    let permit = Arc::clone(&state.0).try_lock_owned().map_err(|_| {
-        "Wait for the current operation or close Minecraft before duplicating an instance."
-    })?;
+    let permit = state.claim(&id)?;
     let root = app_directory(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
@@ -236,9 +203,7 @@ pub async fn delete_instance(
     state: State<'_, LaunchState>,
     id: String,
 ) -> Result<Option<String>, String> {
-    let permit = Arc::clone(&state.0).try_lock_owned().map_err(|_| {
-        "Wait for the current operation or close Minecraft before deleting an instance."
-    })?;
+    let permit = state.claim(&id)?;
     let root = app_directory(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
@@ -279,7 +244,7 @@ pub(super) fn game_directory(root: &Path, instance: &Instance) -> Result<PathBuf
 pub(super) fn content_directory(game_dir: &Path, name: &str) -> Result<PathBuf, String> {
     let directory = game_dir.join(name);
     let folder_error = |error| format!("Could not prepare the instance {name} folder: {error}");
-    match fs::create_dir(&directory) {
+    match files::create_dir(&directory) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(folder_error(error)),
@@ -295,19 +260,17 @@ pub(super) fn content_directory(game_dir: &Path, name: &str) -> Result<PathBuf, 
 }
 
 fn registry_lock(root: &Path) -> io::Result<File> {
-    let lock = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(root.join(".instances.lock"))?;
+    let path = root.join(".instances.lock");
+    let lock = files::retry(&path, "open instance registry lock", || {
+        fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)
+    })?;
     lock.lock()?;
     Ok(lock)
 }
 
 fn read_registry(root: &Path) -> io::Result<Vec<Instance>> {
     let instances: Vec<Instance> =
-        serde_json::from_reader(BufReader::new(File::open(root.join(REGISTRY))?))?;
+        serde_json::from_reader(BufReader::new(files::open(root.join(REGISTRY))?))?;
     let mut ids = HashSet::new();
     for instance in &instances {
         let prefix = format!("{}-{}-", instance.loader.directory(), instance.version);
@@ -326,14 +289,9 @@ fn read_registry(root: &Path) -> io::Result<Vec<Instance>> {
 }
 
 fn write_registry(root: &Path, instances: &[Instance]) -> io::Result<()> {
-    let mut temporary = tempfile::NamedTempFile::new_in(root)?;
-    serde_json::to_writer_pretty(temporary.as_file_mut(), instances)?;
-    temporary.write_all(b"\n")?;
-    temporary.as_file().sync_all()?;
-    temporary
-        .persist(root.join(REGISTRY))
-        .map_err(|error| error.error)?;
-    Ok(())
+    let mut bytes = serde_json::to_vec_pretty(instances)?;
+    bytes.push(b'\n');
+    files::write_atomic(&root.join(REGISTRY), &bytes)
 }
 
 fn make_instance(name: &str, version: &str, loader: Loader, number: u32) -> Instance {
@@ -377,13 +335,13 @@ fn duplicate(root: &Path, id: &str) -> io::Result<Instance> {
     copy.java_path.clone_from(&source.java_path);
 
     let staging = tempfile::tempdir_in(&parent)?;
-    copy_contents(&source_dir, staging.path(), &["logs", "crash-reports", super::GAME_LOG, "session.lock"])?;
-    fs::create_dir_all(staging.path().join("mods"))?;
+    copy_contents(&source_dir, staging.path(), &["logs", "crash-reports", "natives", super::GAME_LOG, "session.lock"])?;
+    files::create_dir_all(staging.path().join("mods"))?;
     let destination = parent.join(&copy.id);
-    fs::rename(staging.path(), &destination)?;
+    files::rename(staging.path(), &destination)?;
     instances.push(copy.clone());
     if let Err(error) = write_registry(root, &instances) {
-        if let Err(cleanup) = fs::rename(&destination, staging.path()) {
+        if let Err(cleanup) = files::rename(&destination, staging.path()) {
             return Err(io::Error::other(format!("{error}. Could not remove the unregistered copy: {cleanup}")));
         }
         return Err(error);
@@ -423,7 +381,7 @@ fn create(
             continue;
         }
         let destination = parent.join(&instance.id);
-        match fs::create_dir(&destination) {
+        match files::create_dir(&destination) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
@@ -431,14 +389,14 @@ fn create(
         instance.icon = icon;
         instances.push(instance.clone());
         let mods_dir = destination.join("mods");
-        if let Err(error) = fs::create_dir(&mods_dir)
+        if let Err(error) = files::create_dir(&mods_dir)
             .and_then(|_| prepare_mods(&instance, &mods_dir))
             .and_then(|_| write_registry(root, &instances))
         {
-            let _ = fs::remove_file(mods_dir.join(mods::SOLACE_HUD_FILENAME));
-            let _ = fs::remove_file(destination.join(mods::HUD_LOG_FILENAME));
-            let _ = fs::remove_dir(&mods_dir);
-            let _ = fs::remove_dir(&destination);
+            let _ = files::remove_file(mods_dir.join(mods::SOLACE_HUD_FILENAME));
+            let _ = files::remove_file(destination.join(mods::HUD_LOG_FILENAME));
+            let _ = files::remove_dir(&mods_dir);
+            let _ = files::remove_dir(&destination);
             return Err(error);
         }
         return Ok(instance);
@@ -518,7 +476,7 @@ fn delete(root: &Path, id: &str) -> io::Result<Option<String>> {
     let mut staged = None;
     if let Some(folder) = checked_directory(&parent, id)? {
         let pending = parent.join(PENDING_DELETIONS);
-        match fs::create_dir(&pending) {
+        match files::create_dir(&pending) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -526,7 +484,7 @@ fn delete(root: &Path, id: &str) -> io::Result<Option<String>> {
         let pending =
             checked_directory(&parent, PENDING_DELETIONS)?.ok_or_else(instance_not_found)?;
         let destination = pending.join(id);
-        fs::rename(&folder, &destination)?;
+        files::rename(&folder, &destination)?;
         staged = Some((folder, pending, destination));
     } else if let Some(pending) = checked_directory(&parent, PENDING_DELETIONS)? {
         // A previous attempt may have stopped after moving the folder.
@@ -538,7 +496,7 @@ fn delete(root: &Path, id: &str) -> io::Result<Option<String>> {
     instances.remove(index);
     if let Err(error) = write_registry(root, &instances) {
         if let Some((folder, _, destination)) = staged {
-            if let Err(restore) = fs::rename(destination, folder) {
+            if let Err(restore) = files::rename(destination, folder) {
                 return Err(io::Error::other(format!(
                     "{error}. Solace could not restore the staged folder: {restore}"
                 )));
@@ -547,7 +505,7 @@ fn delete(root: &Path, id: &str) -> io::Result<Option<String>> {
         return Err(error);
     }
     if matches!(read_last_played(root), Ok(Some(last)) if last == id) {
-        if let Err(error) = fs::remove_file(root.join(LAST_PLAYED)) {
+        if let Err(error) = files::remove_file(root.join(LAST_PLAYED)) {
             eprintln!("[Solace] Could not clear the last played instance {id}: {error}");
         }
     }
@@ -563,7 +521,7 @@ fn delete(root: &Path, id: &str) -> io::Result<Option<String>> {
 
 fn purge_staged(pending: &Path, id: &str) -> io::Result<()> {
     if let Some(path) = checked_directory(pending, id)? {
-        fs::remove_dir_all(path)?;
+        files::remove_dir_all(path)?;
     }
     Ok(())
 }
@@ -579,7 +537,7 @@ fn recover_deletions(parent: &Path, instances: &[Instance]) -> io::Result<()> {
         };
         if instances.iter().any(|entry| entry.id == id) {
             if let Some(folder) = checked_directory(&pending, &id)? {
-                fs::rename(folder, parent.join(&id))?;
+                files::rename(folder, parent.join(&id))?;
             }
         } else if let Err(error) = purge_staged(&pending, &id) {
             eprintln!(
@@ -593,7 +551,7 @@ fn recover_deletions(parent: &Path, instances: &[Instance]) -> io::Result<()> {
 
 fn instances_directory(root: &Path) -> io::Result<PathBuf> {
     let path = root.join("instances");
-    fs::create_dir_all(&path)?;
+    files::create_dir_all(&path)?;
     if fs::canonicalize(&path)? != fs::canonicalize(root)?.join("instances") {
         return Err(io::Error::other(
             "The instances folder must be inside the Solace app data folder",
@@ -691,9 +649,9 @@ fn stage_instance(
         return Ok(());
     }
     let staging = tempfile::tempdir_in(parent)?;
-    fs::create_dir(staging.path().join("mods"))?;
+    files::create_dir(staging.path().join("mods"))?;
     populate(staging.path())?;
-    fs::rename(staging.path(), destination)
+    files::rename(staging.path(), destination)
 }
 
 fn directory_entries(path: &Path) -> io::Result<Option<fs::ReadDir>> {
@@ -719,10 +677,10 @@ fn copy_contents(source: &Path, destination: &Path, excluded: &[&str]) -> io::Re
         }
         let target = destination.join(name);
         if file_type.is_dir() {
-            fs::create_dir_all(&target)?;
+            files::create_dir_all(&target)?;
             copy_contents(&entry.path(), &target, &[])?;
         } else if file_type.is_file() {
-            fs::copy(entry.path(), target)?;
+            files::copy(entry.path(), target)?;
         }
     }
     Ok(())

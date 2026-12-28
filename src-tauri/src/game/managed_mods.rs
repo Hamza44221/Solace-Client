@@ -1,10 +1,12 @@
 use std::{
     fs,
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind},
     path::{Path, PathBuf},
 };
 
 use reqwest::Client;
+
+use crate::file_io as files;
 
 use super::{
     modrinth::{self, ProjectFile},
@@ -35,7 +37,7 @@ pub(super) fn recorded(directory: &Path, key: &str) -> io::Result<Option<String>
     if !regular_file_exists(&path)? {
         return Ok(None);
     }
-    let name = fs::read_to_string(path)?;
+    let name = files::read_to_string(path)?;
     if !modrinth::is_safe_filename(&name, ".jar") {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
@@ -55,12 +57,7 @@ pub(super) fn record(directory: &Path, key: &str, filename: &str) -> io::Result<
     if recorded(directory, key)?.as_deref() == Some(filename) {
         return Ok(());
     }
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary.write_all(filename.as_bytes())?;
-    temporary
-        .persist(receipt(directory, key)?)
-        .map_err(|error| error.error)?;
-    Ok(())
+    files::write_atomic(&receipt(directory, key)?, filename.as_bytes())
 }
 
 fn removed_marker(directory: &Path, key: &str) -> PathBuf {
@@ -81,7 +78,7 @@ pub(super) fn remember_removal(directory: &Path, filename: &str) -> io::Result<(
             && entry.file_type()?.is_file()
             && recorded(directory, key)?.is_some_and(|name| name.eq_ignore_ascii_case(filename))
         {
-            match fs::File::create_new(removed_marker(directory, key)) {
+            match files::create_new(removed_marker(directory, key)) {
                 Ok(_) => {}
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
@@ -116,7 +113,7 @@ fn archive(path: &Path, mods: &Path) -> io::Result<()> {
         path.file_name()
             .ok_or_else(|| io::Error::other("Missing mod filename"))?,
     );
-    fs::rename(path, &destination)?;
+    files::rename(path, &destination)?;
     let _ = backup.keep();
     eprintln!("[Solace] Saved a replaced mod at {}", destination.display());
     Ok(())
@@ -136,7 +133,7 @@ fn migrate_jar(directory: &Path, legacy: &str, original: &str, enabled: bool) ->
     }
     if has_enabled {
         if !enabled {
-            fs::rename(canonical_enabled, canonical_disabled)?;
+            files::rename(canonical_enabled, canonical_disabled)?;
         }
         return archive(&source, directory);
     }
@@ -145,7 +142,7 @@ fn migrate_jar(directory: &Path, legacy: &str, original: &str, enabled: bool) ->
     } else {
         canonical_disabled
     };
-    fs::rename(source, destination)
+    files::rename(source, destination)
 }
 
 pub(super) fn migrate(directory: &Path) -> io::Result<()> {
@@ -168,9 +165,9 @@ pub(super) fn migrate(directory: &Path) -> io::Result<()> {
             if valid_key(key) && !is_hud(key) {
                 let destination = removed_marker(directory, key);
                 if regular_file_exists(&destination)? {
-                    fs::remove_file(directory.join(name))?;
+                    files::remove_file(directory.join(name))?;
                 } else {
-                    fs::rename(directory.join(name), destination)?;
+                    files::rename(directory.join(name), destination)?;
                 }
             }
             continue;
@@ -298,21 +295,21 @@ pub(super) async fn install(
     let installed = if published.as_ref().is_some_and(|path| path != &destination) {
         // Keep the file already at the canonical name if its contents match.
         modrinth::download_file(client, file, &active, owns_published).await?;
-        fs::rename(&active, &destination).map_err(install_error)?;
+        files::rename(&active, &destination).map_err(install_error)?;
         true
     } else if let Some(old) = previous
         .as_ref()
         .filter(|path| Some(*path) != published.as_ref())
     {
         if published.is_none() && modrinth::file_matches(old, file).await? {
-            fs::rename(old, &destination).map_err(install_error)?;
+            files::rename(old, &destination).map_err(install_error)?;
             true
         } else {
             let installed =
                 modrinth::download_file(client, file, &destination, owns_published).await?;
             if let Err(error) = archive(old, directory) {
                 if installed && published.is_none() {
-                    let _ = fs::remove_file(&destination);
+                    let _ = files::remove_file(&destination);
                 }
                 return Err(install_error(error));
             }
@@ -331,7 +328,7 @@ pub(super) async fn install(
     }
     record(directory, key, &file.filename).map_err(install_error)?;
     if explicit && regular_file_exists(&marker).map_err(install_error)? {
-        fs::remove_file(marker).map_err(install_error)?;
+        files::remove_file(marker).map_err(install_error)?;
     }
     Ok(installed)
 }

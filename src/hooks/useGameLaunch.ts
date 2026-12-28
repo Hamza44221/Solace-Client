@@ -10,7 +10,6 @@ import { isCatalogVersion } from '../data/versions';
 export type LaunchProgress = {
   phase: 'idle' | 'launching' | 'running' | 'error';
   message: string;
-  code?: 'MULTIPLE_INSTANCES';
   instanceId?: string;
   playtimeSeconds?: number | null;
   crashStartedAt?: number | null;
@@ -18,27 +17,44 @@ export type LaunchProgress = {
 };
 
 type JavaFailureCode = 'AUTO_JAVA_FAILED' | 'JAVA_PATH_FAILED';
-type LaunchError = { message: string; code?: JavaFailureCode; log?: string };
+type LaunchRequest = { instanceId: string; serverAddress?: string };
+type LaunchError = LaunchRequest & { message: string; code?: JavaFailureCode; log?: string };
+type LaunchOutput = { instanceId: string; text: string };
+const idleProgress: LaunchProgress = { phase: 'idle', message: '' };
 
-export function useGameLaunch(account: AccountSession | null, getAuthorizedSession: (uuid: string) => Promise<AccountSession>, onPlayingChange: (instance?: Pick<Instance, 'name' | 'version'>) => void, onSignIn: (message: string) => void, onPreferencesChange: (settings: Preferences) => void) {
-  const [progress, setProgress] = useState<LaunchProgress>({ phase: 'idle', message: '' });
+export function useGameLaunch(account: AccountSession | null, getAuthorizedSession: (uuid: string) => Promise<AccountSession>, onSignIn: (message: string) => void, onPreferencesChange: (settings: Preferences) => void) {
+  const [progressByInstance, setProgressByInstance] = useState<Record<string, LaunchProgress>>({});
   const [instances, setInstances] = useState<Instance[] | null>(null);
   const [selectedId, setSelectedId] = useState(() => readSelectedInstance() ?? '');
   const [lastPlayedId, setLastPlayedId] = useState<string | null>();
   const [instanceError, setInstanceError] = useState('');
-  const [logsOpen, setLogsOpen] = useState(false);
-  const [logText, setLogText] = useState('');
-  const [launchWarning, setLaunchWarning] = useState('');
-  const [launchError, setLaunchError] = useState<LaunchError>();
+  const [logInstanceId, setLogInstanceId] = useState<string>();
+  const [noticeInstanceId, setNoticeInstanceId] = useState<string>();
+  const [logs, setLogs] = useState<Record<string, string>>({});
+  const [warnings, setWarnings] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<LaunchError[]>([]);
   const selectedInstance = instances?.find(({ id }) => id === selectedId) ?? instances?.[0];
   const lastPlayedInstance = instances?.find(({ id }) => id === lastPlayedId);
-  const busy = useRef(false);
+  const busy = useRef(new Set<string>());
   const refresh = useRef(0);
   const ready = useRef<Promise<boolean> | null>(null);
-  const lastLaunch = useRef<{ instanceId: string; serverAddress?: string } | null>(null);
+  const launchError = errors[0];
+  const feedbackId = logInstanceId ?? noticeInstanceId;
+
+  function instanceProgress(id?: string) {
+    return (id && progressByInstance[id]) || idleProgress;
+  }
+
+  function appendLog(id: string, text: string) {
+    setLogs(current => ({ ...current, [id]: ((current[id] ?? '') + text).slice(-32_000) }));
+  }
+
+  function recordProgress(id: string, payload: LaunchProgress) {
+    setProgressByInstance(current => ({ ...current, [id]: { ...payload, instanceId: id } }));
+  }
 
   function dismissLogs() {
-    setLogsOpen(false);
+    setLogInstanceId(undefined);
   }
 
   useEffect(() => {
@@ -48,6 +64,7 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
     }
 
     let active = true;
+    const observed = new Set<string>();
     void invoke<Instance[]>('get_instances').then((entries) => {
       if (!active) return;
       setInstances(entries);
@@ -61,39 +78,52 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
     });
 
     const subscription = listen<LaunchProgress>('launch-progress', ({ payload }) => {
-      if (!active) return;
-      busy.current = payload.phase === 'launching' || payload.phase === 'running';
-      if (!busy.current) onPlayingChange();
       const { instanceId, playtimeSeconds } = payload;
-      if (instanceId && typeof playtimeSeconds === 'number') {
+      if (!active || !instanceId) return;
+      observed.add(instanceId);
+      if (payload.phase === 'launching' || payload.phase === 'running') busy.current.add(instanceId);
+      else busy.current.delete(instanceId);
+      if (typeof playtimeSeconds === 'number') {
         setInstances((current) => current?.map((instance) => instance.id === instanceId
           ? { ...instance, playtimeSeconds } : instance) ?? null);
       }
-      if (payload.message) {
-        setLogText((current) => (current + payload.message + '\n').slice(-32_000));
+      if (payload.message) appendLog(instanceId, payload.message + '\n');
+      recordProgress(instanceId, payload);
+      if (payload.phase === 'error') {
+        setNoticeInstanceId(instanceId);
+        setErrors(current => [...current, { instanceId, message: payload.message, log: payload.log }]);
       }
-      setProgress(payload);
-      if (payload.phase === 'error' && payload.code !== 'MULTIPLE_INSTANCES') {
-        setLaunchError({ message: payload.message, log: payload.log });
+    });
+    const logSubscription = listen<LaunchOutput>('launch-log', ({ payload }) => {
+      if (active) appendLog(payload.instanceId, payload.text);
+    });
+    const warningSubscription = listen<LaunchOutput>('launch-warning', ({ payload }) => {
+      if (!active) return;
+      setWarnings(current => ({ ...current, [payload.instanceId]: payload.text }));
+      setNoticeInstanceId(payload.instanceId);
+    });
+    const subscriptions = [subscription, logSubscription, warningSubscription];
+    ready.current = Promise.all(subscriptions).then(() => true, () => false);
+    void ready.current.then(async connected => {
+      if (!connected) return;
+      try {
+        const sessions = await invoke<{ instanceId: string; phase: 'launching' | 'running' }[]>('get_active_launches');
+        if (!active) return;
+        for (const { instanceId, phase } of sessions) {
+          if (observed.has(instanceId) || busy.current.has(instanceId)) continue;
+          busy.current.add(instanceId);
+          recordProgress(instanceId, { phase, message: '' });
+        }
+      } catch {
+        // Launch events still provide live progress if the initial snapshot is unavailable.
       }
     });
-    const logs = listen<string>('launch-log', ({ payload }) => {
-      if (active) setLogText((current) => (current + payload).slice(-32_000));
-    });
-    const logCleanup = logs.catch(() => undefined);
-    const warnings = listen<string>('launch-warning', ({ payload }) => {
-      if (active) setLaunchWarning(payload);
-    });
-    const warningCleanup = warnings.catch(() => undefined);
-    ready.current = Promise.all([subscription, warnings]).then(() => true, () => false);
     return () => {
       active = false;
       ready.current = null;
-      void subscription.then((unlisten) => unlisten(), () => {});
-      void logCleanup.then((unlisten) => unlisten?.());
-      void warningCleanup.then((unlisten) => unlisten?.());
+      for (const item of subscriptions) void item.then(unlisten => unlisten(), () => {});
     };
-  }, [onPlayingChange]);
+  }, []);
 
   useEffect(() => {
     if (!instances) return;
@@ -103,16 +133,14 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
   }, [instances, selectedId, selectedInstance?.id]);
 
   function selectInstance(id: string) {
-    if (busy.current || !instances?.some((instance) => instance.id === id)) return;
+    if (!instances?.some((instance) => instance.id === id)) return;
     setSelectedId(id);
-    setProgress({ phase: 'idle', message: '' });
   }
 
   async function instanceCreated(instance: Instance) {
     const request = ++refresh.current;
     setInstances((current) => [...(current ?? []).filter(({ id }) => id !== instance.id), instance]);
     setSelectedId(instance.id);
-    setProgress({ phase: 'idle', message: '' });
     try {
       const entries = await invoke<Instance[]>('get_instances');
       if (request === refresh.current) {
@@ -143,7 +171,8 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
     setInstances((current) => current?.filter((instance) => instance.id !== id) ?? null);
     setLastPlayedId((current) => current === id ? null : current);
     setInstanceError('');
-    if (selectedInstance?.id === id) setProgress({ phase: 'idle', message: '' });
+    if (logInstanceId === id) dismissLogs();
+    if (noticeInstanceId === id) setNoticeInstanceId(undefined);
     return warning;
   }
 
@@ -153,29 +182,28 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
       return;
     }
     const instance = instances?.find(({ id }) => id === instanceId);
-    if (busy.current || !instance) return;
+    if (!instance || busy.current.has(instance.id)) return;
     if (!isCatalogVersion(instance.version)) {
       const message = 'Choose a Minecraft 1.14 or newer instance to play.';
-      setProgress({ phase: 'error', message });
-      setLaunchError({ message });
+      recordProgress(instance.id, { phase: 'error', message });
+      setErrors(current => [...current, { instanceId: instance.id, message }]);
       return;
     }
 
-    busy.current = true;
-    lastLaunch.current = { instanceId: instance.id, serverAddress };
-    setLaunchError(undefined);
-    setLaunchWarning('');
+    busy.current.add(instance.id);
+    const request = { instanceId: instance.id, serverAddress };
+    setErrors(current => current.filter(error => error.instanceId !== instance.id));
+    setWarnings(current => ({ ...current, [instance.id]: '' }));
     setSelectedId(instance.id);
-    onPlayingChange(instance);
-    setProgress({ phase: 'launching', message: 'Preparing to launch…' });
+    recordProgress(instance.id, { phase: 'launching', message: 'Preparing to launch…' });
     try {
       const {
         ramAllocation: ramGb, closeLauncherOnLaunch: closeOnLaunch, javaPath, javaMode, jvmArgs,
         minimizeOnLaunch, fullscreenOnLaunch, showGameLogOnLaunch, windowResolution, vSync, showFpsOnStartup, defaultServerIp,
         hudScale, hudVisible, hudScaleRevision, hudVisibilityRevision, boostFps, fastRenderer,
       } = loadSettings();
-      setLogsOpen(showGameLogOnLaunch);
-      setLogText('Preparing to launch…\n');
+      if (showGameLogOnLaunch) setLogInstanceId(instance.id);
+      setLogs(current => ({ ...current, [instance.id]: 'Preparing to launch…\n' }));
       if (!(await ready.current)) throw new Error('Could not connect to the launcher. Restart Solace and try again.');
       const { token, uuid, username } = await getAuthorizedSession(account.uuid);
       await invoke('launch_game', {
@@ -189,40 +217,40 @@ export function useGameLaunch(account: AccountSession | null, getAuthorizedSessi
       });
       setLastPlayedId(instance.id);
     } catch (error) {
-      busy.current = false;
-      onPlayingChange();
+      busy.current.delete(instance.id);
       const failure = error && typeof error === 'object' ? error as { message?: string; code?: string } : null;
       const message = typeof error === 'string' ? error : failure?.message ?? 'Could not launch Minecraft.';
-      setLogText((current) => (current + message + '\n').slice(-32_000));
-      if (failure?.code === 'MULTIPLE_INSTANCES' || message === 'MULTIPLE_INSTANCES') {
-        setProgress({ phase: 'error', code: 'MULTIPLE_INSTANCES', message: 'Close the running Java app before launching Minecraft.' });
-      } else {
-        const code = failure?.code === 'AUTO_JAVA_FAILED' || failure?.code === 'JAVA_PATH_FAILED' ? failure.code : undefined;
-        setProgress({ phase: 'error', message });
-        setLaunchError({ message, code });
-      }
+      const code = failure?.code === 'AUTO_JAVA_FAILED' || failure?.code === 'JAVA_PATH_FAILED' ? failure.code : undefined;
+      appendLog(instance.id, message + '\n');
+      recordProgress(instance.id, { phase: 'error', message });
+      setNoticeInstanceId(instance.id);
+      setErrors(current => [...current, { ...request, message, code }]);
     }
   }
 
   async function retryLaunch() {
-    const request = lastLaunch.current;
-    if (request) await launch(request.instanceId, request.serverAddress);
+    if (launchError) await launch(launchError.instanceId, launchError.serverAddress);
   }
 
   async function launchWithJava(javaPath: string) {
-    const request = lastLaunch.current;
-    if (!request) return;
+    if (!launchError) return;
     const next = { ...loadSettings(), javaPath, javaMode: 'manual' as const };
     saveSettings(next);
     onPreferencesChange(next);
-    await launch(request.instanceId, request.serverAddress, true);
+    await launch(launchError.instanceId, launchError.serverAddress, true);
   }
 
   return {
-    launchError, dismissLaunchError: () => setLaunchError(undefined), retryLaunch, launchWithJava,
+    launchError, dismissLaunchError: () => setErrors(current => current.slice(1)), retryLaunch, launchWithJava,
     instances, selectedInstance, lastPlayedInstance, instanceError, selectInstance, instanceCreated,
-    updateInstance, duplicateInstance, deleteInstance, progress, launch, signedIn: account !== null,
-    logText, logsOpen, dismissLogs, launchWarning, dismissLaunchWarning: () => setLaunchWarning(''),
+    updateInstance, duplicateInstance, deleteInstance, progress: instanceProgress(selectedInstance?.id),
+    instanceProgress, launch, signedIn: account !== null,
+    logText: (feedbackId && logs[feedbackId]) || '', logInstanceId, dismissLogs, openLogs: setLogInstanceId,
+    logInstances: instances?.filter(instance => Boolean(logs[instance.id])) ?? [],
+    feedbackProgress: instanceProgress(feedbackId),
+    launchErrorLog: launchError && logs[launchError.instanceId],
+    launchWarning: feedbackId && warnings[feedbackId],
+    dismissLaunchWarning: () => feedbackId && setWarnings(current => ({ ...current, [feedbackId]: '' })),
   };
 }
 

@@ -2,7 +2,6 @@ use std::{collections::HashSet, path::Path, sync::Arc, time::{Duration, Instant,
 
 use mc_launcher_core::{
     core::version::VersionJson,
-    install::client::read_version_json,
     loader::{forge, neoforge},
     prelude::{LoaderSpec, LoaderVersion},
 };
@@ -154,9 +153,9 @@ impl CatalogState {
         let (catalog, url) = self.supported_version(id, loader).await?;
         let root = minecraft_dir.to_path_buf();
         let expected = id.to_owned();
-        let cached = tokio::task::spawn_blocking(move || read_version_json(&root, &expected).ok()
-            .filter(|value| value.id.as_deref() == Some(expected.as_str()) && value.inherits_from.is_none()))
-            .await.map_err(|error| format!("Could not read the Minecraft profile cache: {error}"))?;
+        let cached = tokio::task::spawn_blocking(move || super::loaders::cached_vanilla(&root, &expected))
+            .await.map_err(|error| format!("Could not read the Minecraft profile cache: {error}"))?
+            .map_err(|error| format!("Could not read the Minecraft profile cache: {error}"))?;
         let metadata = match cached {
             Some(cached) => Some(cached),
             None => match get_json::<VersionJson>(&catalog.client, &url).await {

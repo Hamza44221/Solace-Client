@@ -1,11 +1,11 @@
 {
-  "version": "3.0.1",
-  "notes": "HUD settings persistence, manual Java fallback, a refreshed Minecraft version catalog, and clearer launch errors.",
-  "pub_date": "2026-12-27T10:27:35Z",
+  "version": "3.0.2",
+  "notes": "3.0.2 Update ->\n• Removed single-instance limit — multiple Minecraft instances can run at the same time\n• Discord Rich Presence now shows the active server name and player count (no IP) with automatic server icons\n• Fixed file-lock error (os error 32) when launching multiple instances concurrently\n• Each launched instance uses its own verified native files; shared libraries/assets/mods are reused safely\n• Multiple instances tracked independently (separate logs, playtime, launch state)",
+  "pub_date": "2026-12-28T10:39:32Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTG8vT0lIYTJJeitPKzNzcmFmWlFqUnA4TXA2bndGQWcySW9Cc1VBTUJaazRmWUREWWQ4TjBoblpPcEZBR1VlV0RCTXhQU0Y4UGNhNlRJRkkrRmUzMkMvczBTWms3SEFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY3MjMzCWZpbGU6U29sYWNlIExhdW5jaGVyXzMuMC4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjozLjAuMQpkM1FMSjJxa0Q2aDJnZ2FTMUVlTUtQMitzOUk0M21EdG1OSVJTSEtjdG1Eb0ZiSXFEZXVSOUk5VGdjVzVOQTdYSk5JaGppNFphU0kvaDdUeXExTmFBdz09Cg==",
-      "url": "https://github.com/Hamza44221/Solace-Client/releases/download/v3.0.1/Solace_3.0.1_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTG8vT0lIYTJJejRoUldHQVNpUExMbC9KdFBObmJjMWZHV0hoeEFzaG5QMXZoMWR1N21HbU9SQjNsTXhTb0YwRUhpZE5DQ0JJWURwc1MrOFNiK2NQM0VVYUxFVGh3RlFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDUyNTY4CWZpbGU6U29sYWNlIExhdW5jaGVyXzMuMC4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjozLjAuMgpHeFlKdjIwK2F4VGxpTEpyblNvYjE4a0RHSnk2VXo4MWdCd3diMjdhR1VkRitsbjdHc3UvYVpqYkx2WUp3ODJ3a3BlQUpVR3R2cEN5Z1NKZmw5SXNBZz09Cg==",
+      "url": "https://github.com/Hamza44221/Solace-Client/releases/download/v3.0.2/Solace_3.0.2_x64-setup.exe"
     }
   }
 }

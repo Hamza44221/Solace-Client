@@ -3,6 +3,8 @@ use std::{fs, io, path::Path};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::file_io as files;
+
 use super::instances;
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
@@ -40,8 +42,8 @@ struct Applied {
 }
 
 impl HudPreferences {
-    pub fn sync(&self, game: &Path) -> Result<(), String> {
-        let dir = instances::content_directory(game, "config")?;
+    pub fn sync(&self, game: &Path) -> io::Result<()> {
+        let dir = instances::content_directory(game, "config").map_err(io::Error::other)?;
         let path = dir.join("solacehud.json");
         let marker = dir.join(".solacehud-launcher.json");
         let mut data: Map<String, Value> = read(&path)?.unwrap_or_default();
@@ -80,29 +82,18 @@ impl HudPreferences {
     }
 }
 
-fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+fn read<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => {}
-        Ok(_) => return Err(format!("{} is not a regular file", path.display())),
+        Ok(_) => return Err(io::Error::other(format!("{} is not a regular file", path.display()))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(error),
     }
-    let file = fs::File::open(path).map_err(|error| error.to_string())?;
-    serde_json::from_reader(io::BufReader::new(file))
-        .map(Some)
-        .map_err(|error| format!("Could not read {}: {error}", path.display()))
+    Ok(Some(serde_json::from_slice(&files::read(path)?)?))
 }
 
-fn write(path: &Path, data: &impl Serialize) -> Result<(), String> {
-    let mut staged = tempfile::NamedTempFile::new_in(path.parent().unwrap())
-        .map_err(|error| error.to_string())?;
-    serde_json::to_writer_pretty(staged.as_file_mut(), data).map_err(|error| error.to_string())?;
-    staged
-        .as_file()
-        .sync_all()
-        .map_err(|error| error.to_string())?;
-    staged.persist(path).map_err(|error| error.to_string())?;
-    Ok(())
+fn write(path: &Path, data: &impl Serialize) -> io::Result<()> {
+    files::write_atomic(path, &serde_json::to_vec_pretty(data)?)
 }
 
 #[cfg(test)]

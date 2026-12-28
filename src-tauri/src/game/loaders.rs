@@ -12,9 +12,8 @@ use mc_launcher_core::{
     core::version::VersionJson,
     install::{
         assets::{asset_index_path, plan_asset_index_download, plan_asset_object_downloads_from_index, AssetIndexJson},
-        client::{fetch_vanilla_version, read_version_json, write_version_json},
-        loader::{installer_command_args, write_loader_profile, InstallerInvocation},
-        natives::extract_natives_for_platform,
+        client::{fetch_vanilla_version, read_version_json, version_json_path},
+        loader::{installer_command_args, InstallerInvocation},
         vanilla::plan_vanilla_downloads_for_platform,
     },
     loader::{fabric, forge, neoforge, LoaderKind},
@@ -24,10 +23,54 @@ use mc_launcher_core::{
     },
     platform::Platform,
     prelude::{InstallRequest, Launcher, LoaderSpec, LoaderVersion, ProgressReporter},
+    LauncherError,
 };
 use serde::Deserialize;
 
 use super::download::{self, Transfer};
+use crate::file_io as files;
+
+fn read_profile<T>(path: &Path, mut open: impl FnMut() -> Result<T, LauncherError>) -> Result<T, LauncherError> {
+    files::retry(path, "read Minecraft profile", || match open() {
+        Err(LauncherError::Io { source }) => Err(source),
+        result => Ok(result),
+    })?
+}
+
+pub(super) fn load_version(launcher: &Launcher, id: &str) -> Result<VersionJson, LauncherError> {
+    read_profile(&version_json_path(launcher.minecraft_dir(), id), || launcher.load_version(id))
+}
+
+pub(super) fn cached_vanilla(root: &Path, id: &str) -> Result<Option<VersionJson>, LauncherError> {
+    match read_profile(&version_json_path(root, id), || read_version_json(root, id)) {
+        Ok(version) if version.id.as_deref() == Some(id) && version.inherits_from.is_none() => Ok(Some(version)),
+        Err(LauncherError::Io { source }) if source.kind() != io::ErrorKind::NotFound => Err(source.into()),
+        _ => Ok(None),
+    }
+}
+
+fn write_profile(root: &Path, profile: &VersionJson) -> Result<(), download::Error> {
+    let id = profile.id.as_deref().ok_or("Minecraft profile has no ID")?;
+    let path = version_json_path(root, id);
+    let bytes = serde_json::to_vec_pretty(profile)?;
+    match files::read(&path) {
+        Ok(existing) if existing == bytes => return Ok(()),
+        Ok(_) => {},
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+        Err(error) => return Err(error.into()),
+    }
+    files::create_dir_all(path.parent().ok_or("Missing Minecraft profile directory")?)?;
+    files::write_atomic(&path, &bytes)?;
+    Ok(())
+}
+
+fn installed(launcher: &Launcher, id: &str) -> Result<bool, LauncherError> {
+    match load_version(launcher, id) {
+        Ok(_) => Ok(true),
+        Err(LauncherError::Io { source }) if source.kind() != io::ErrorKind::NotFound => Err(source.into()),
+        Err(_) => Ok(false),
+    }
+}
 
 pub(super) fn install(
     launcher: &Launcher,
@@ -38,9 +81,9 @@ pub(super) fn install(
 ) -> Result<String, download::Error> {
     let minecraft = &request.minecraft_version;
     let root = launcher.minecraft_dir();
-    let vanilla = match read_version_json(root, minecraft) {
-        Ok(version) if version.id.as_deref() == Some(minecraft.as_str()) && version.inherits_from.is_none() => version,
-        _ => {
+    let vanilla = match cached_vanilla(root, minecraft)? {
+        Some(version) => version,
+        None => {
             let version = match known_vanilla {
                 Some(version) => version,
                 None => fetch_vanilla_version(minecraft)?,
@@ -48,7 +91,7 @@ pub(super) fn install(
             if version.id.as_deref() != Some(minecraft.as_str()) || version.inherits_from.is_some() {
                 return Err(io::Error::other("Mojang returned an unexpected Minecraft profile.").into());
             }
-            write_version_json(root, &version)?;
+            write_profile(root, &version)?;
             version
         }
     };
@@ -63,12 +106,12 @@ pub(super) fn install(
                 }
             };
             let id = format!("fabric-loader-{version}-{minecraft}");
-            if launcher.load_version(&id).is_err() {
+            if !installed(launcher, &id)? {
                 let profile = fabric::fetch_profile(minecraft, &version)?;
                 if profile.id.as_deref() != Some(id.as_str()) || profile.inherits_from.as_deref() != Some(minecraft.as_str()) {
                     return Err(io::Error::other("Fabric returned an unexpected loader profile.").into());
                 }
-                write_loader_profile(root, &profile)?;
+                write_profile(root, &profile)?;
             }
             id
         }
@@ -76,7 +119,7 @@ pub(super) fn install(
             version: LoaderVersion::Exact(version),
         }) => {
             let id = neoforge::neoforge_installed_version_id(minecraft, version);
-            if launcher.load_version(&id).is_err() {
+            if !installed(launcher, &id)? {
                 install_files(&vanilla, root, reporter)?;
                 let jar = download_installer(
                     root,
@@ -97,11 +140,11 @@ pub(super) fn install(
                 install_classic_forge(root, minecraft, version, &jar)?
             } else {
                 let id = forge::forge_installed_version_id(version)?;
-                if launcher.load_version(&id).is_err() {
+                if !installed(launcher, &id)? {
                     install_files(&vanilla, root, reporter)?;
                     let jar = download_installer(root, "forge", version, &forge::installer_url(version), reporter)?;
                     run_loader_installer(root, java, jar, LoaderKind::Forge, "Forge")?;
-                    let profile = read_version_json(root, &id)?;
+                    let profile = read_profile(&version_json_path(root, &id), || read_version_json(root, &id))?;
                     if profile.id.as_deref() != Some(id.as_str())
                         || profile.inherits_from.as_deref() != Some(minecraft.as_str())
                     {
@@ -111,13 +154,9 @@ pub(super) fn install(
                 id
             }
         }
-        _ => {
-            return Ok(launcher
-                .install_with_progress(request, reporter)?
-                .version_id)
-        }
+        _ => return Err("Unsupported Minecraft loader selection.".into()),
     };
-    let merged = launcher.load_version(&profile_id)?;
+    let merged = load_version(launcher, &profile_id)?;
     install_files(&merged, root, reporter)?;
     Ok(profile_id)
 }
@@ -130,7 +169,6 @@ fn install_files(
     let platform = Platform::current();
     let patched = apply_compatibility(version, platform, CompatibilityPolicy::Auto);
     let version = &patched.version;
-    let id = version.id.as_deref().ok_or("Minecraft profile has no ID")?;
     let index_path = version.asset_index.as_ref().map(|index| asset_index_path(root, &index.id));
     download::install(
         plan_asset_index_download(version, root)?.into_iter().map(|task| Transfer {
@@ -156,7 +194,7 @@ fn install_files(
         .map(|task| Transfer { size: sizes.get(task.url.as_str()).copied(), task })
         .collect();
     if let Some(index_path) = index_path {
-        let index: AssetIndexJson = serde_json::from_reader(fs::File::open(index_path)?)?;
+        let index: AssetIndexJson = serde_json::from_slice(&files::read(index_path)?)?;
         let sizes: std::collections::HashMap<_, _> = index.objects.values().map(|entry| (entry.hash.as_str(), entry.size)).collect();
         let plan = plan_asset_object_downloads_from_index(&index, root);
         files.extend(plan.tasks.into_iter().map(|task| {
@@ -169,7 +207,6 @@ fn install_files(
     }
     // Libraries (including native archives) and assets share a single worker pool.
     download::install(files, reporter)?;
-    extract_natives_for_platform(&version.libraries, root, id, platform)?;
     Ok(())
 }
 
@@ -210,11 +247,7 @@ fn download_installer(
 
 fn run_loader_installer(root: &Path, java: &Path, installer: PathBuf, loader: LoaderKind, label: &str) -> io::Result<()> {
     // The installer expects a launcher profile file even in a Solace-managed directory.
-    match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(root.join("launcher_profiles.json"))
-    {
+    match files::create_new(root.join("launcher_profiles.json")) {
         Ok(mut file) => io::Write::write_all(&mut file, br#"{"profiles":{}}"#)?,
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
@@ -264,7 +297,7 @@ fn install_classic_forge(
     version: &str,
     installer: &Path,
 ) -> Result<String, download::Error> {
-    let mut archive = zip::ZipArchive::new(fs::File::open(installer)?)?;
+    let mut archive = zip::ZipArchive::new(files::open(installer)?)?;
     let mut profile: ClassicProfile =
         serde_json::from_reader(archive.by_name("install_profile.json")?)?;
     let id = profile
@@ -287,16 +320,13 @@ fn install_classic_forge(
     let library_dir = root
         .join("libraries/net/minecraftforge/forge")
         .join(version);
-    fs::create_dir_all(&library_dir)?;
+    files::create_dir_all(&library_dir)?;
     let destination = library_dir.join(format!("forge-{version}.jar"));
-    if !destination.is_file() {
-        let mut universal = archive.by_name(&profile.install.file_path)?;
-        let temporary = destination.with_extension("part");
-        {
-            let mut output = fs::File::create(&temporary)?;
-            io::copy(&mut universal, &mut output)?;
-        }
-        fs::rename(temporary, destination)?;
+    let mut universal = archive.by_name(&profile.install.file_path)?;
+    if !fs::metadata(&destination).is_ok_and(|metadata| metadata.is_file() && metadata.len() == universal.size()) {
+        let mut staged = files::stage(&destination)?;
+        io::copy(&mut universal, &mut staged)?;
+        files::publish(staged, &destination, true)?;
     }
     profile.version_info.inherits_from = Some(minecraft.into());
     for library in &mut profile.version_info.libraries {
@@ -304,6 +334,6 @@ fn install_classic_forge(
             library.url = Some("https://libraries.minecraft.net/".into());
         }
     }
-    write_loader_profile(root, &profile.version_info)?;
+    write_profile(root, &profile.version_info)?;
     Ok(id)
 }

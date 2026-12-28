@@ -15,10 +15,12 @@ export function GameLaunchFeedback({ game }: { game: GameLaunch }) {
 }
 
 function LaunchOutput({ game }: { game: GameLaunch }) {
-  const { logText, logsOpen, dismissLogs, progress, launchWarning, dismissLaunchWarning } = game;
+  const { logText, logInstanceId, dismissLogs, feedbackProgress: progress, launchWarning, dismissLaunchWarning } = game;
+  const logsOpen = Boolean(logInstanceId);
   const { instanceId, crashStartedAt } = progress;
-  const [dismissedCrash, setDismissedCrash] = useState<number>();
-  const showCrash = Boolean(instanceId) && typeof crashStartedAt === 'number' && crashStartedAt !== dismissedCrash;
+  const crashId = instanceId && typeof crashStartedAt === 'number' ? `${instanceId}:${crashStartedAt}` : undefined;
+  const [dismissedCrash, setDismissedCrash] = useState<string>();
+  const showCrash = Boolean(crashId && crashId !== dismissedCrash);
   const output = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
   const [openError, setOpenError] = useState('');
@@ -55,8 +57,8 @@ function LaunchOutput({ game }: { game: GameLaunch }) {
             if (logsOpen) {
               follow.current = true;
               dismissLogs();
-            } else if (showCrash && typeof crashStartedAt === 'number') {
-              setDismissedCrash(crashStartedAt);
+            } else if (showCrash) {
+              setDismissedCrash(crashId);
             } else {
               dismissLaunchWarning();
             }
@@ -66,6 +68,13 @@ function LaunchOutput({ game }: { game: GameLaunch }) {
         </button>
       </div>
       {launchWarning && <p role="status" className="text-sm text-accent-brass">{launchWarning}</p>}
+      {logsOpen && game.logInstances.length > 0 && (
+        <select aria-label="Game log instance" value={logInstanceId}
+          onChange={event => { follow.current = true; game.openLogs(event.target.value); }}
+          className="w-full rounded-md border border-ink/10 bg-window px-2 py-1 text-sm text-primary">
+          {game.logInstances.map(instance => <option key={instance.id} value={instance.id}>{instance.name}</option>)}
+        </select>
+      )}
       {logsOpen && (
         <pre ref={output} tabIndex={0} aria-label="Live launch output"
           onScroll={(event) => {
@@ -110,7 +119,7 @@ function LaunchErrorDialog({ game }: { game: GameLaunch }) {
 
   if (!failure) return null;
   const { message, code } = failure;
-  const details = failure.log?.trim() || game.logText.trim();
+  const details = failure.log?.trim() || game.launchErrorLog?.trim();
   const javaFailure = code === 'AUTO_JAVA_FAILED' || code === 'JAVA_PATH_FAILED';
 
   async function browseJava(directory = false) {
